@@ -15,6 +15,8 @@ const heb = s => { try { const p = new Intl.DateTimeFormat('he-u-ca-hebrew', { d
 const greg = s => `<small class="greg">${dmy(s)}</small>`, hd = s => s ? `${day(s)}, ${heb(s)} ${greg(s)}` : '';
 const hm = ts => { const d = new Date(ts); return isNaN(d) ? '' : String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
 const nis = n => '₪' + Math.round(n).toLocaleString('he-IL');
+/* חתימות בכתב יד: בכרטיסייה הישנה, ועל הלכה שסומנה */
+const SIGN = ['M3 17c4-11 8-13 8-7s-4 10-1 8 6-12 9-9-3 9 0 8 5-5 8-8', 'M2 12c5-6 9-8 10-3s-5 9-3 9 8-13 11-10-4 9-1 9 4-3 8-5', 'M3 9c3 8 4 10 6 5s4-9 6-5-1 10 2 8 4-10 7-8 1 5 4 4', 'M2 15c6-1 7-11 10-9s-5 11-2 11 7-9 9-8-2 6 0 7 6-3 9-7'];
 const plural = (n, one, many) => n === 1 ? one : n + ' ' + many;
 const ph = p => p ? p.slice(0, 3) + '-' + p.slice(3) : '';
 

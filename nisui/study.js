@@ -10,19 +10,15 @@ const Study = {
     const p = Core.plan(b), met = Core.unpack(b.met), mine = Core.unpack(b.done), w = this.all()[k.id + '|' + b.id] || {}; for (const r in w) if (w[r]) mine[r] = 1; else delete mine[r];
     const has = r => !!(met[r] || mine[r]), done = p.refs.filter(has).length; return { p, met, mine, has, done, left: p.refs.length - done };
   },
-  mark(k, b, refs, on, quiet) {
-    const a = this.state(k, b), id = k.id + '|' + b.id, w = this.all()[id] = this.all()[id] || {}, l = refs.filter(r => !a.met[r] && !!a.mine[r] !== on); if (!l.length) return; l.forEach(r => { w[r] = on ? 1 : 0; }); this.save();
-    if (quiet) return; const z = this.state(k, b), full = c => c.items.every(i => z.has(i.ref)) && !c.items.every(i => a.has(i.ref)), ch = on && z.p.ch.filter(full);
-    render(1); clearTimeout(this.t); this.t = setTimeout(() => this.send(), 1200);
-    if (on && !z.left) { confetti(); setTimeout(confetti, 900); closeSheet(true); openSheet({ title: 'סיימתם את הספר!', html: () => `<div class="fin"><b class="num">${z.p.refs.length}</b><p>הלכות של ${esc(b.name)}. ${esc(k.first)}, כל הכבוד!</p><p class="sm">${esc(S('manager') || 'האחראי')} רואה שהשלמתם, ומאשר את הסיום.</p></div><button class="btn y big" data-a="closeSheet">איזה כיף</button>` }); }
-    else if (on && ch.length) { confetti(); toast(ch.length > 1 ? `${ch.length} פרקים שלמים!` : `סיימתם את פרק ${Core.heb(ch[0].n)}, ${ch[0].name}!`); }
-  },
-  /* כמה ילדים שלמדו יחד: כל אחד נרשם לעצמו, והמסך והחגיגה פעם אחת */
+  mark(k, b, refs, on) { this.many([[k, b]], refs, on); },
+  /* ילד אחד או כמה שלמדו יחד: כל אחד נרשם לעצמו, והמסך, החתימה והחגיגה פעם אחת */
   many(rows, refs, on) {
-    if (!rows.length) return; const cnt = () => rows.every(([k, b]) => !this.state(k, b).left), ch0 = this.chAll(rows), fin0 = cnt(); rows.forEach(([k, b]) => this.mark(k, b, refs, on, 1)); render(1); clearTimeout(this.t); this.t = setTimeout(() => this.send(), 1200);
-    const ch = on ? this.chAll(rows).filter(n => !ch0.includes(n)) : []; if (on && !fin0 && cnt()) { confetti(); toast(`סיימתם את הספר, ${andList(rows.map(([k]) => k.first))}!`); } else if (ch.length) { confetti(); toast(ch.length > 1 ? `${ch.length} פרקים שלמים ביחד!` : `סיימתם יחד את פרק ${Core.heb(ch[0])}!`); }
+    if (!rows.length) return; const st = () => rows.map(([k, b]) => this.state(k, b)), full = l => l[0].p.ch.filter(c => c.items.every(i => l.every(z => z.has(i.ref)))).map(c => c.n), a = st(), sh = App.sheets.at(-1); let any = 0;
+    rows.forEach(([k, b], n) => { const id = k.id + '|' + b.id, w = this.all()[id] = this.all()[id] || {}; refs.forEach(r => { if (!a[n].met[r] && !!a[n].mine[r] !== on) { w[r] = on ? 1 : 0; any = 1; } }); if (!Object.keys(w).length) delete this.all()[id]; }); if (!any) return; this.save(); fx.sign(on ? 4 : 0);
+    const z = st(), was = full(a), ch = on ? full(z).filter(n => !was.includes(n)) : []; this.just = on ? new Set(refs.filter(r => !a.every(x => x.has(r)))) : null; if (sh?.snap && ch.length) sh.ch = ch; render(1); this.just = null; clearTimeout(this.t); this.t = setTimeout(() => this.send(), 1200);
+    if (on && z.every(x => !x.left) && a.some(x => x.left)) { if (sh) sh.bye = null; confetti(); setTimeout(confetti, 900); closeSheet(true); hadran(rows); } else if (ch.length) confetti();
+    if (!sh?.snap) praise(rows, a, ch);
   },
-  chAll(rows) { const st = rows.map(([k, b]) => this.state(k, b)); return st[0].p.ch.filter(c => c.items.every(i => st.every(z => z.has(i.ref)))).map(c => c.n); },
   async send() {
     clearTimeout(this.t); if (this.busy || App.role !== 'family') return; const m = this.all(), id = Object.keys(m).find(x => Object.keys(m[x]).length); if (!id) return; this.busy = true;
     const key = App.key, sent = { ...m[id] }, [child_id, book_id] = id.split('|'), L = v => Object.keys(sent).filter(r => sent[r] === v);
@@ -39,6 +35,29 @@ const leftTxt = n => n === 1 ? 'נשארה הלכה אחת' : `נשארו ${n} �
 const stBook = d => { const k = App.view.kids.find(x => x.id === d.k), b = k?.books.find(x => x.id === d.b); return b && [k, b]; };
 const canMark = b => S('parent_progress') === '1' && b.status === 'active';
 
+/* ---------- הדרך לסיום ---------- */
+const STEP = ['המסע לסיום מתחיל כאן', 'יצאנו לדרך!', 'רבע ספר כבר אצלנו', 'עברנו את חצי הדרך!', 'הסיום כבר באופק', 'ממש לפני הסיום!', 'הדרן עלך!'];
+const roadBar = (pct, who) => `<div class="road" style="--p:${pct}" role="img" aria-label="${pct}% מהדרך לסיום"><div class="ln"><i></i>${[25, 50, 75].map(m => `<span style="--at:${m}" class="${pct >= m ? 'on' : ''}"></span>`).join('')}<b>${esc(who || pct + '%')}</b></div><span class="end ${pct >= 100 ? 'on' : ''}">${ic('star')}<small>סיום</small></span></div>`;
+/* אירוע הסיום: תאריך וספירה לאחור אם נקבע, ומה קורה בו */
+function fest(b) { const d = b.siyum >= today() ? Math.round((toD(b.siyum) - toD(today())) / 864e5) : -1; return `<div class="fest">${ic('cup')}<div><b>${d < 0 ? 'מה מחכה בסוף הדרך?' : d === 0 ? 'אירוע הסיום היום!' : d === 1 ? 'אירוע הסיום מחר!' : `אירוע הסיום בעוד ${d} ימים`}</b><p>${d < 0 ? '' : hd(b.siyum) + '. '}${esc(S('siyum_text'))}.</p></div></div>`; }
+function hadran(rows) { const [k, b] = rows[0], n = Core.plan(b).refs.length, who = andList(rows.map(([x]) => x.first)); openSheet({ title: 'הדרן עלך!', html: () => `<div class="fin"><b class="num">${n}</b><h2>${esc(b.name)}</h2><p>${esc(who)}, השלמתם את כל ${n} ההלכות של הספר. מזל טוב!</p></div>${fest(b)}<p class="sm mut">${esc(S('manager') || 'האחראי')} רואה שהשלמתם, ומאשר את הסיום.</p><button class="btn y big" data-a="closeSheet">איזו שמחה</button>` }); }
+/* מילה טובה אחת אחרי סימון. קונפטי רק בציון דרך */
+function praise(rows, was, ch) {
+  const z = rows.map(([k, b]) => Study.state(k, b)), T = z[0].p.refs.length, i = z.reduce((m, x, n) => x.done - was[n].done > z[m].done - was[m].done ? n : m, 0), who = esc_(rows), add = z[i].done - was[i].done; if (z.some(x => !x.left) && add) return; if (add <= 0) return toast('נשמר');
+  const x = Math.max(...z.map((y, n) => Core.road(y.done, T, was[n].done).crossed)), left = leftTxt(z[i].left), c = ch?.length && z[0].p.ch.find(q => q.n === ch.at(-1)), n = (LS.get('pr') || 0) + 1; LS.set('pr', n % 60); if (x) confetti();
+  toast('נשמר. ' + (x === 90 ? `כמעט סיום, ${who}! ${left} בלבד` : x === 75 ? `שלושה רבעים מהספר! הסיום מתקרב, ${who}` : x === 50 ? `חצי ספר! כל הכבוד, ${who}` : x === 25 ? `רבע ספר כבר אצלכם. איזו התמדה, ${who}` : c ? `סיימתם את פרק ${Core.heb(c.n)}! כל הכבוד, ${who}` : z[i].left <= 10 ? `${left} לסיום הספר, ${who}!` : [`כל הכבוד, ${who}! ${left} לסיום`, `עוד צעד לסיום. ${z[i].done} הלכות כבר אצלכם`, `יפה מאוד, ${who}! ככה מגיעים לסיום`, `לומדים גם בבית. איזה יופי, ${who}!`][n % 4]));
+}
+const esc_ = rows => andList(rows.map(([k]) => k.first));
+/* סרגל קבוע בתחתית חלון הסימון: כמה סומנו, שזה נשמר, וכפתור אישור. גם איקס שומר */
+const snap = rows => rows.map(([k, b]) => [k.id, b.id, Study.state(k, b)]);
+const snapNow = sh => sh.snap.map(([k, b, was]) => { const x = stBook({ k, b }); return x && { x, was, now: Study.state(...x) }; }).filter(Boolean);
+function saveBar(sh) {
+  const l = snapNow(sh), add = new Set(), rm = new Set(); l.forEach(({ was, now }) => now.p.refs.forEach(r => { if (now.has(r) && !was.has(r)) add.add(r); else if (!now.has(r) && was.has(r)) rm.add(r); })); const n = add.size, off = App.net === 'off' && Object.keys(Study.all()).length;
+  return `<div class="savebar ${n || rm.size ? 'on' : ''}" role="status"><span class="grow">${n || rm.size ? `<b>${ic('check')}${n ? (n === 1 ? 'סומנה הלכה אחת' : `סומנו ${n} הלכות`) : 'הסימון הוסר'}${sh.ch ? '. הפרק הושלם!' : ''}</b><span class="sm">${off ? 'נשמר בטלפון, ויישלח לבד כשתהיה קליטה' : 'נשמר'}</span>` : '<span class="sm">כל סימון נשמר מיד</span>'}</span><button class="btn ${n || rm.size ? 'y' : ''}" data-a="closeSheet">${n || rm.size ? 'אישור' : 'סגירה'}</button></div>`;
+}
+const bye = sh => () => { const l = snapNow(sh).filter(({ was, now }) => now.p.refs.some(r => now.has(r) !== was.has(r))); if (!l.length) return; Study.send(); praise(l.map(q => q.x), l.map(q => q.was), sh.ch); };
+const signed = ref => `<svg class="sg ${Study.just?.has(ref) ? 'ink' : ''}" viewBox="0 0 30 24" aria-hidden="true"><path pathLength="1" d="${SIGN[ref.split(':')[1] % 4]}"/></svg>`;
+
 /* הלימוד הבא, עם קישור לקריאה מראש */
 function nextBox(k) {
   const n = App.view.next, b = n && k.books.find(x => x.id === n.book_id), p = b && Core.plan(b); if (!p) return '';
@@ -46,18 +65,19 @@ function nextBox(k) {
 }
 function studyBox(k, b) {
   const s = Study.state(k, b), pos = App.view.next?.book_id === b.id ? s.p.refs.slice(0, s.p.at[App.view.next.from] || 0) : [], behind = pos.filter(r => !s.has(r)).length, q = `data-k="${esc(k.id)}" data-b="${esc(b.id)}"`;
-  return `<section class="box col book"><div class="row"><div class="grow"><p class="sm mut">הספר שלנו</p><h2>${esc(b.name)}</h2></div><b class="num pct">${Math.floor(100 * s.done / s.p.refs.length)}%</b></div><div class="track"><i style="width:${100 * s.done / s.p.refs.length}%"></i></div>
-  <p>${b.finished ? 'סיימתם את הספר, והסיום אושר. מזל טוב!' : !s.left ? 'סיימתם את כל ההלכות! הסיום מחכה לאישור.' : `למדתם ${s.done} הלכות. ${leftTxt(s.left)} לסיום הספר.`}${b.siyum ? ` חוגגים ב${hd(b.siyum)}.` : ''}</p>
+  const w = Core.road(s.done, s.p.refs.length);
+  return `<section class="box col book way s${w.step}"><div><p class="sm">הדרך לסיום, ${esc(b.name)}</p><h2>${b.finished ? 'מזל טוב! סיימתם את הספר' : STEP[w.step]}</h2></div>${roadBar(w.pct)}
+  <p>${b.finished ? 'הסיום אושר. נתראה בחגיגה!' : !s.left ? 'סיימתם את כל ההלכות! הסיום מחכה לאישור.' : !s.done ? `${s.left} הלכות עד הסיום. כל מפגש וכל לימוד בבית מקרבים.` : `למדתם ${s.done} הלכות. ${leftTxt(s.left)} לסיום הספר.`}</p>${fest(b)}
   <div class="chps">${s.p.ch.map(c => { const n = c.items.filter(i => s.has(i.ref)).length, t = c.items.length; return `<button class="${n === t ? 'full' : n ? 'some' : ''}" data-a="stCh" data-v="${c.n}" ${q} aria-label="פרק ${Core.heb(c.n)}, ${esc(c.name)}, ${n} מתוך ${t}"><b>${Core.heb(c.n)}</b><span>${n === t ? ic('check') : `${n}/${t}`}</span></button>`; }).join('')}</div>
   <p class="sm mut">${canMark(b) ? 'לוחצים על פרק כדי לראות מה נשאר בו, ולסמן מה שלמדתם בבית.' : 'לוחצים על פרק כדי לראות מה נשאר בו.'}</p>
   ${canMark(b) && behind > 0 && !Object.keys(s.mine).length ? `<button class="btn" data-a="stTill" ${q}>${ic('check')}למדנו הכול עד ${esc(Core.spanLabel(pos.at(-1), pos.at(-1)))}</button>` : ''}</section>`;
 }
 ACT.stTill = d => { const [k, b] = stBook(d), p = Core.plan(b), l = p.refs.slice(0, p.at[App.view.next.from]); ask('למדתם הכול עד כאן?', `נסמן ל${k.first} את כל ${l.length} ההלכות מתחילת הספר. אפשר לבטל אחר כך כל הלכה.`, 'כן, לסמן', () => Study.mark(k, b, l, true)); };
-ACT.stCh = d => { const c0 = +d.v; openSheet({ live: 1, title: () => { const c = Core.plan(stBook(d)[1]).ch.find(x => x.n === c0); return `פרק ${Core.heb(c.n)}, ${c.name}`; }, html: () => {
+ACT.stCh = d => { const c0 = +d.v, sh = { live: 1, snap: snap([stBook(d)]), title: () => { const c = Core.plan(stBook(d)[1]).ch.find(x => x.n === c0); return `פרק ${Core.heb(c.n)}, ${c.name}`; }, html: () => {
   const [k, b] = stBook(d), s = Study.state(k, b), c = s.p.ch.find(x => x.n === c0), left = c.items.filter(i => !s.has(i.ref)).length, on = canMark(b), q = `data-k="${esc(k.id)}" data-b="${esc(b.id)}"`;
-  return `<p>${left ? leftTxt(left) + ' בפרק' : 'הפרק הושלם!'}</p>${on && left ? `<button class="btn y" data-a="stAll" data-v="${c0}" ${q}>${ic('check')}למדנו את כל הפרק</button>` : ''}
-  <div class="list hl">${c.items.map(i => `<div class="li ${s.has(i.ref) ? 'on' : ''}"><label><input type="checkbox" data-c="stOne" data-v="${i.ref}" ${q} ${s.has(i.ref) ? 'checked' : ''} ${!on || s.met[i.ref] ? 'disabled' : ''}><b>${Core.heb(i.n)}</b><span class="grow">${esc(i.title)}${s.met[i.ref] ? '<br><span class="sm mut">למדנו במפגש</span>' : ''}</span></label><a class="btn s" target="_blank" rel="noopener" href="${esc(i.url)}" aria-label="קריאת ${esc(i.title)}">${ic('book')}</a></div>`).join('')}</div>
-  <p class="sm mut">הטקסט נפתח באתר המקור. ${esc(s.p.credit)}.</p>`; } }); };
+  return `<p>${left ? leftTxt(left) + ' בפרק' : 'הפרק הושלם!'}</p>${on && left ? `<button class="btn" data-a="stAll" data-v="${c0}" ${q}>${ic('check')}למדנו את כל הפרק</button>` : ''}
+  <div class="list hl">${c.items.map(i => `<div class="li ${s.has(i.ref) ? 'on' : ''}"><label><input type="checkbox" data-c="stOne" data-v="${i.ref}" ${q} ${s.has(i.ref) ? 'checked' : ''} ${!on || s.met[i.ref] ? 'disabled' : ''}><b>${Core.heb(i.n)}</b><span class="grow">${esc(i.title)}${s.met[i.ref] ? '<br><span class="sm mut">למדנו במפגש</span>' : ''}</span>${s.has(i.ref) ? signed(i.ref) : ''}</label><a class="btn s" target="_blank" rel="noopener" href="${esc(i.url)}" aria-label="קריאת ${esc(i.title)}">${ic('book')}</a></div>`).join('')}</div>
+  <p class="sm mut">הטקסט נפתח באתר המקור. ${esc(s.p.credit)}.</p>${on ? saveBar(sh) : ''}`; } }; sh.bye = bye(sh); openSheet(sh); };
 INP.stOne = (v, el) => { const x = stBook(el.dataset); if (x) Study.mark(x[0], x[1], [el.dataset.v], el.checked); };
 ACT.stAll = d => { const [k, b] = stBook(d); Study.mark(k, b, Core.plan(b).ch.find(c => c.n === +d.v).items.map(i => i.ref), true); };
 
@@ -66,20 +86,21 @@ const famRows = (ks, id) => ks.map(k => [k, k.books.find(b => b.id === id && b.s
 const famBooks = ks => { const o = {}; ks.forEach(k => k.books.forEach(b => { if (b.status === 'active' && b.plan) o[b.id] = b; })); return Object.values(o); };
 function studyFam(ks, b) {
   const rows = famRows(ks, b.id), st = rows.map(([k, x]) => Study.state(k, x)), p = st[0].p, T = p.refs.length, pos = App.view.next?.book_id === b.id ? p.refs.slice(0, p.at[App.view.next.from] || 0) : [], behind = rows.filter((_, i) => pos.some(r => !st[i].has(r)) && !Object.keys(st[i].mine).length);
-  return `<section class="box col book"><div><p class="sm mut">הספר שלנו</p><h2>${esc(b.name)}</h2></div>
-  <div class="col famst">${rows.map(([k], i) => `<div><span class="row"><b class="grow">${esc(short(k, ks))}</b><span class="sm mut">${!st[i].left ? 'הספר הושלם' : leftTxt(st[i].left)}</span></span><div class="track"><i style="width:${100 * st[i].done / T}%"></i></div></div>`).join('')}</div>
+  const low = Core.road(Math.min(...st.map(z => z.done)), T).step; /* הכותרת והצבע לפי כולם יחד, בלי לסמן מי מוביל */
+  return `<section class="box col book way s${low}"><div><p class="sm">הדרך שלנו לסיום</p><h2>${low === 6 ? 'הדרן עלך! ' : ''}${esc(b.name)}</h2></div>
+  <div class="col famst">${rows.map(([k], i) => `<div><span class="row"><b class="grow">${esc(short(k, ks))}</b><span class="sm">${!st[i].left ? 'הספר הושלם' : leftTxt(st[i].left)}</span></span>${roadBar(Core.road(st[i].done, T).pct)}</div>`).join('')}</div>${fest(b)}
   <div class="chps">${p.ch.map(c => { const n = c.items.filter(i => st.every(z => z.has(i.ref))).length, some = c.items.some(i => st.some(z => z.has(i.ref))), t = c.items.length; return `<button class="${n === t ? 'full' : some ? 'some' : ''}" data-a="sfCh" data-v="${c.n}" data-b="${esc(b.id)}" aria-label="פרק ${Core.heb(c.n)}, ${esc(c.name)}, ${n} מתוך ${t} שכולם למדו"><b>${Core.heb(c.n)}</b><span>${n === t ? ic('check') : `${n}/${t}`}</span></button>`; }).join('')}</div>
   <p class="sm mut">המספרים הם הלכות שכולם למדו. ${canMark(b) ? 'לוחצים על פרק ומסמנים פעם אחת לכל מי שלמד.' : 'לוחצים על פרק כדי לראות מי למד מה.'}</p>
   ${canMark(b) && behind.length ? `<button class="btn" data-a="sfTill" data-b="${esc(b.id)}">${ic('check')}למדנו הכול עד ${esc(Core.spanLabel(pos.at(-1), pos.at(-1)))}</button>` : ''}</section>`;
 }
 ACT.sfTill = d => { const ks = famKids(), rows = famRows(ks, d.b), p = Core.plan(rows[0][1]), l = p.refs.slice(0, p.at[App.view.next.from]); ask('למדתם הכול עד כאן?', `נסמן ל${andList(rows.map(([k]) => short(k, ks)))} את כל ${l.length} ההלכות מתחילת הספר. אפשר לבטל אחר כך כל הלכה, גם לילד אחד.`, 'כן, לסמן', () => Study.many(rows, l, true)); };
 const sfSel = s => famRows(famKids(), s.bid).filter(([k]) => s.who[k.id]);
-ACT.sfCh = d => { const c0 = +d.v, ks0 = famKids(), who = Object.fromEntries(famRows(ks0, d.b).map(([k]) => [k.id, 1])), sh = { live: 1, bid: d.b, who, title: () => { const c = Core.plan(famRows(famKids(), d.b)[0][1]).ch.find(x => x.n === c0); return `פרק ${Core.heb(c.n)}, ${c.name}`; }, html: () => {
+ACT.sfCh = d => { const c0 = +d.v, ks0 = famKids(), who = Object.fromEntries(famRows(ks0, d.b).map(([k]) => [k.id, 1])), sh = { live: 1, bid: d.b, who, snap: snap(famRows(ks0, d.b)), title: () => { const c = Core.plan(famRows(famKids(), d.b)[0][1]).ch.find(x => x.n === c0); return `פרק ${Core.heb(c.n)}, ${c.name}`; }, html: () => {
   const ks = famKids(), rows = famRows(ks, d.b), sel = sfSel(sh), st = rows.map(([k, b]) => [k, Study.state(k, b)]), on = canMark(rows[0][1]), p = st[0][1].p, c = p.ch.find(x => x.n === c0), pick = st.filter(([k]) => who[k.id]);
   return `<div class="col" style="gap:8px"><b>${on ? 'מי למד?' : 'של מי?'}</b><div class="chips">${rows.map(([k]) => `<button data-a="sfWho" data-v="${esc(k.id)}" aria-pressed="${!!who[k.id]}">${who[k.id] ? ic('check') : ''}${esc(short(k, ks))}</button>`).join('')}</div></div>
-  ${on && sel.length && pick.some(([, z]) => c.items.some(i => !z.has(i.ref))) ? `<button class="btn y" data-a="sfAll" data-v="${c0}">${ic('check')}למדו את כל הפרק</button>` : ''}
-  <div class="list hl">${c.items.map(i => { const has = st.filter(([, z]) => z.has(i.ref)).map(([k]) => k), all = pick.length && pick.every(([, z]) => z.has(i.ref)), met = pick.length && pick.every(([, z]) => z.met[i.ref]); return `<div class="li ${all ? 'on' : ''}"><label><input type="checkbox" data-c="sfOne" data-v="${i.ref}" ${all ? 'checked' : ''} ${!on || !pick.length || met ? 'disabled' : ''}><b>${Core.heb(i.n)}</b><span class="grow">${esc(i.title)}${has.length === st.length ? `<br><span class="sm mut">${met ? 'למדו במפגש' : 'כולם למדו'}</span>` : has.length ? `<br><span class="sm mut">בינתיים: ${esc(andList(has.map(k => short(k, ks))))}</span>` : ''}</span></label><a class="btn s" target="_blank" rel="noopener" href="${esc(i.url)}" aria-label="קריאת ${esc(i.title)}">${ic('book')}</a></div>`; }).join('')}</div>
-  <p class="sm mut">הטקסט נפתח באתר המקור. ${esc(p.credit)}.</p>`; } }; openSheet(sh); };
+  ${on && sel.length && pick.some(([, z]) => c.items.some(i => !z.has(i.ref))) ? `<button class="btn" data-a="sfAll" data-v="${c0}">${ic('check')}למדו את כל הפרק</button>` : ''}
+  <div class="list hl">${c.items.map(i => { const has = st.filter(([, z]) => z.has(i.ref)).map(([k]) => k), all = pick.length && pick.every(([, z]) => z.has(i.ref)), met = pick.length && pick.every(([, z]) => z.met[i.ref]); return `<div class="li ${all ? 'on' : ''}"><label><input type="checkbox" data-c="sfOne" data-v="${i.ref}" ${all ? 'checked' : ''} ${!on || !pick.length || met ? 'disabled' : ''}><b>${Core.heb(i.n)}</b><span class="grow">${esc(i.title)}${has.length === st.length ? `<br><span class="sm mut">${met ? 'למדו במפגש' : 'כולם למדו'}</span>` : has.length ? `<br><span class="sm mut">בינתיים: ${esc(andList(has.map(k => short(k, ks))))}</span>` : ''}</span>${all ? signed(i.ref) : ''}</label><a class="btn s" target="_blank" rel="noopener" href="${esc(i.url)}" aria-label="קריאת ${esc(i.title)}">${ic('book')}</a></div>`; }).join('')}</div>
+  <p class="sm mut">הטקסט נפתח באתר המקור. ${esc(p.credit)}.</p>${on ? saveBar(sh) : ''}`; } }; sh.bye = bye(sh); openSheet(sh); };
 ACT.sfWho = d => { const s = App.sheets.at(-1); s.who[d.v] = !s.who[d.v]; render(1); };
 INP.sfOne = (v, el) => { const s = App.sheets.at(-1); if (s?.who) Study.many(sfSel(s), [el.dataset.v], el.checked); };
 ACT.sfAll = d => { const s = App.sheets.at(-1), rows = sfSel(s); if (rows.length) Study.many(rows, Core.plan(rows[0][1]).ch.find(c => c.n === +d.v).items.map(i => i.ref), true); };

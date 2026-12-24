@@ -28,13 +28,15 @@ var Core = (function () {
     merges: ['id', 'a', 'b', 'data', 'status', 'ts', 'by'] /* a אוחד לתוך b. ‏data: מה השתנה, כדי שאפשר יהיה לבטל */
   };
 
+  var LEVELS = 'צעד ראשון,קביעת עיתים,התמדה,שקידה,אהבת תורה,כתר תורה';
   var DEFAULTS = {
     program: 'אבות ובנים', every: '10', reward: 'פיצה', winners: '4', grand_winners: '4', raffle_skip: '0',
     when: '', announcement: '', manager: '', manager_phone: '', pay_link: '', pay_name: 'פייבוקס',
-    donate_text: '', goal: '0', show_goal: '0', grades: 'גן,א,ב,ג,ד,ה,ו,ז,ח', parent_progress: '1', join_open: '1', auto_card: '1', paper: '0', printed: '0', pre_from: '501', topics: 'תזכורת לפני המפגש,אירועים מיוחדים,פרסים והגרלות', push_pub: ''
+    donate_text: '', goal: '0', show_goal: '0', grades: 'גן,א,ב,ג,ד,ה,ו,ז,ח', parent_progress: '1', join_open: '1', auto_card: '1', paper: '0', printed: '0', pre_from: '501', topics: 'תזכורת לפני המפגש,אירועים מיוחדים,פרסים והגרלות', push_pub: '',
+    siyum_text: 'בסיום הספר כל היישוב חוגג יחד באירוע סיום גדול', levels: LEVELS
   };
   var PUBLIC = ['program', 'every', 'reward', 'when', 'announcement', 'manager', 'manager_phone', 'pay_link', 'pay_name',
-    'donate_text', 'grades', 'parent_progress', 'join_open', 'topics', 'push_pub'];
+    'donate_text', 'grades', 'parent_progress', 'join_open', 'topics', 'push_pub', 'siyum_text', 'levels'];
   var KEYS = ['key_admin', 'key_helper', 'key_pizza'], SECRETS = ['key_claim', 'push_key']; /* הסודות: קוד הספחים וחתימת ההתראות */
 
   /* ---------- עזר ---------- */
@@ -858,6 +860,13 @@ var Core = (function () {
     });
     Object.keys(by).forEach(function (d) { o.nights++; if (by[d] > 1) o.together++; }); return o;
   }
+  /* הדרך לסיום הספר: באיזה שלב נמצאים, כמה נשאר, ואיזה ציון דרך נחצה עכשיו */
+  function road(done, total, before) {
+    var p = total ? Math.floor(100 * done / total) : 0, x = 0;
+    if (total && before !== undefined) [25, 50, 75, 90, 100].forEach(function (m) { if (done * 100 >= m * total && before * 100 < m * total) x = m; });
+    return { pct: p, left: total - done, step: !done ? 0 : done >= total ? 6 : p < 25 ? 1 : p < 50 ? 2 : p < 75 ? 3 : p < 90 ? 4 : 5, crossed: x };
+  }
+  function levels(s) { var d = LEVELS.split(','), l = String(s || '').split(','); return d.map(function (x, i) { return (l[i] || '').trim() || x; }); }
   function view(db, ctx) {
     var v = { role: ctx.role, settings: pub(db) }, st;
     if (ctx.role === 'public') return v;
@@ -945,6 +954,6 @@ var Core = (function () {
 
   return { TABLES: TABLES, DEFAULTS: DEFAULTS, KEYS: KEYS, empty: empty, get: get, put: put, setting: setting, run: run, handle: handle, auth: auth, view: view, stats: stats, bookReport: bookReport,
     plan: plan, span: span, spanItems: spanItems, spanLabel: spanLabel, chunk: chunk, pack: pack, unpack: unpack, nextStudy: nextStudy, books: cat, heb: heb,
-    present: present, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, nextGrand: nextGrand, childByCard: childByCard, family: family, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, splitName: splitName, find: find, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
+    present: present, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, nextGrand: nextGrand, childByCard: childByCard, family: family, road: road, levels: levels, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, splitName: splitName, find: find, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

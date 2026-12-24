@@ -87,7 +87,7 @@ FORM.paste = o => { const m = /k=([\w-]{12,})/.exec(o.u) || /(?:^|[^0-9a-f])([0-
 /* גיליונות תחתונים */
 const sheetInner = s => `<header><h2>${esc(typeof s.title === 'function' ? s.title() : s.title)}</h2><button class="x" data-a="closeSheet" aria-label="סגירה">${ic('x')}</button></header>${s.html()}`;
 function openSheet(s) { const o = document.createElement('div'); o.className = 'ov'; o.innerHTML = '<div class="sheet" role="dialog" aria-modal="true" tabindex="-1"></div>'; s.el = o; s.back = document.activeElement; App.sheets.push(s); o.firstElementChild.innerHTML = sheetInner(s); document.body.append(o); o.addEventListener('pointerdown', e => { if (e.target === o) closeSheet(); }); o.firstElementChild.focus({ preventScroll: true }); return s; }
-function closeSheet(all) { do { const s = App.sheets.pop(); if (!s) break; s.el.remove(); s.back?.isConnected && s.back.focus({ preventScroll: true }); } while (all === true); }
+function closeSheet(all) { do { const s = App.sheets.pop(); if (!s) break; s.el.remove(); s.bye?.(); s.back?.isConnected && s.back.focus({ preventScroll: true }); } while (all === true); }
 function ask(title, text, yes, fn, danger) { openSheet({ title, html: () => `<p>${esc(text)}</p><div class="two"><button class="btn" data-a="closeSheet">חזרה</button><button class="btn ${danger ? 'r' : 'p'}" data-a="yes">${esc(yes)}</button></div>`, yes: fn }); }
 ACT.yes = () => { const s = App.sheets.at(-1); closeSheet(); s.yes(); };
 ACT.closeSheet = () => closeSheet();
