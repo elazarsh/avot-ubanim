@@ -4,6 +4,8 @@ const BASE = () => DEMO ? 'https://example.github.io/avot/' : new URL(ROOT || '.
 const famLink = f => BASE() + 'horim/#k=' + f.token, claimLink = n => BASE() + 'horim/#c=' + n + '-' + Core.claimCode(S('key_claim'), n);
 const stubs = () => !HOSTED && isAdm() && !!S('key_claim');
 const fam = id => id ? Core.get(App.db, 'families', id) : null;
+/* חיפוש אחד לכל המסכים: שם פרטי ומשפחה בכל סדר, חלק משם או מספר, ואצל המנהל גם טלפון ההורה */
+const seek = (l, q) => Core.find(l, q, isAdm() && !HOSTED ? k => fam(k.family_id)?.phone1 : null).slice(), seekPh = () => isAdm() && !HOSTED ? 'שם, משפחה, מספר או טלפון הורה' : 'שם, משפחה או מספר';
 const book = () => App.db.books.find(b => b.status === 'active') || App.db.books.at(-1);
 const gr = g => g ? (g === 'גן' || g === 'בוגר' ? g : 'כיתה ' + g + '׳') : 'בלי כיתה';
 /* הכיתה היום, מחושבת מהתאריך שבו נרשמה. ברשימות מופיעות גם כיתות שילדים הגיעו אליהן מאז */
@@ -77,7 +79,7 @@ VIEWS.a_home = () => {
 };
 VIEWS.list_home = () => {
   const s = openSession(); if (!s) return ''; const here = new Set(Core.present(App.db, s.id).map(a => a.child_id)), q = (App.ui.wall || '').trim(), f = App.ui.wf, X = k => st().by.get(k.id);
-  const l = active().filter(k => (!q || (/^\d+$/.test(q) ? k.card.startsWith(q) : Core.kidName(k).includes(q))) && (!f || (f === 'yes') === here.has(k.id))).sort(byCard);
+  const l = seek(active(), q).filter(k => (!f || (f === 'yes') === here.has(k.id))).sort(byCard);
   return l.length ? `<div class="wall">${l.map(k => `<button class="${here.has(k.id) ? 'on' : ''}${nearly(X(k)) ? ' near' : ''}${App.pop === k.id ? ' pop' : ''}" data-a="wall" data-v="${esc(k.id)}" aria-pressed="${here.has(k.id)}" title="${esc(Core.kidName(k))}"><b>${esc(k.card)}</b><span>${k.first || k.last ? `${esc(k.first)}<br>${esc(k.last)}` : 'עוד אין<br>שם'}</span>${pips(X(k).inCard || (here.has(k.id) && X(k).total ? N('every') : 0), N('every'))}</button>`).join('')}</div>` : `<div class="empty">לא נמצא ילד מתאים.<br><button class="btn" style="margin-top:12px" data-a="addKid">${ic('plus')}רישום ילד חדש</button></div>`;
 };
 INP.wall = v => { App.ui.wall = v; $('#list').innerHTML = VIEWS.list_home(); };
@@ -98,22 +100,32 @@ VIEWS.a_home_paper = () => {
   const n = active().length - untold().length, w = untold().filter(k => X_(k).count).length, k = App.ui.pk && kid(App.ui.pk), F = App.ui.pf || '', C = [['', 'עוד לא נקלטו'], ['in', 'נקלטו']];
   return { band: `<h1>כרטיסיות ישנות</h1><p class="mut" style="margin-top:6px">${w ? `${w} הגיעו ומחכים לקליטה. ` : ''}נקלטו ${n}</p>`,
     main: `${k ? paperKid(k) : `<p>לוקחים כרטיסייה מהערימה, מוצאים את הילד, ולוחצים על מספר החתימות שיש עליה.</p>`}
-    <div class="row find"><div class="search grow">${ic('search')}<input id="pq2" data-i="pq2" inputmode="search" enterkeyhint="done" placeholder="מספר או שם" aria-label="חיפוש ילד" value="${esc(App.ui.ppq || '')}"></div><button class="btn" data-a="addKid">${ic('plus')}ילד חדש</button></div>
+    <div class="row find"><div class="search grow">${ic('search')}<input id="pq2" data-i="pq2" inputmode="search" enterkeyhint="done" placeholder="${seekPh()}" aria-label="חיפוש ילד" value="${esc(App.ui.ppq || '')}"></div><button class="btn" data-a="addKid">${ic('plus')}ילד חדש</button></div>
     <div class="chips">${C.map(([v, l]) => `<button data-a="set" data-k="pf" data-v="${v}" aria-pressed="${F === v}">${l}</button>`).join('')}</div><div id="plist">${paperList()}</div>
     ${isAdm() ? `<button class="btn" data-a="paperEnd">${ic('check')}סיום תקופת המעבר</button>` : ''}` };
 };
+/* הכרטיסייה של פעם: ריבוע לכל מפגש, וחתימה של האחראי בכל ריבוע */
+const SIGN = ['M3 17c4-11 8-13 8-7s-4 10-1 8 6-12 9-9-3 9 0 8 5-5 8-8', 'M2 12c5-6 9-8 10-3s-5 9-3 9 8-13 11-10-4 9-1 9 4-3 8-5', 'M3 9c3 8 4 10 6 5s4-9 6-5-1 10 2 8 4-10 7-8 1 5 4 4', 'M2 15c6-1 7-11 10-9s-5 11-2 11 7-9 9-8-2 6 0 7 6-3 9-7'];
+const signBox = (i, on, cur) => `<button data-a="paperN" data-v="${i}" class="${on ? 'on' : ''}" aria-pressed="${!!cur}" aria-label="${plural(i, 'חתימה אחת', 'חתימות')}" style="--r:${[-7, 4, -3, 8, -5][i % 5]}deg"><b>${i}</b><svg viewBox="0 0 30 24" aria-hidden="true"><path pathLength="1" d="${SIGN[(i * 3) % 4]}"/></svg></button>`;
+/* רואים את החתימות נרשמות אחת אחת ואז ממשיכים. הנתון כבר נשמר לפני כן, ונגיעה מדלגת */
+function signShow(n, had, done) {
+  const box = $('.oldcard .sq'), l = box ? [...box.children] : []; let t, end = 0; const fin = () => { if (end) return; end = 1; clearTimeout(t); signSkip = null; done(); };
+  l.forEach((b, i) => { b.classList.toggle('on', i < n && i < had); b.setAttribute('aria-pressed', String(i === n - 1)); }); if (!l.length || n <= had || matchMedia('(prefers-reduced-motion:reduce)').matches) return fin();
+  signSkip = fin; box.parentNode.classList.add('busy'); const step = Math.min(120, 850 / (n - had)); let i = had; const go = () => { if (!l[i]?.isConnected) return fin(); l[i].classList.add('on', 'ink'); fx.sign(i); i++; t = setTimeout(i < n ? go : fin, i < n ? step : 520); }; t = setTimeout(go, 60);
+}
+let signSkip = null; ACT.paperSkip = () => signSkip?.();
 function paperKid(k) {
   const x = X_(k), ev = N('every'), o = Core.int(k.opening), v = App.ui.pn ?? x.oldFull, vs = App.db.old_cards.filter(c => c.child_id === k.id && Core.live(c) && c.src === 'voucher').map(c => c.date).sort();
   return `<section class="box soft col" id="pkid"><div class="row"><span class="tick on">${esc(k.card)}</span><h2 class="grow">${esc(Core.kidName(k))}</h2><button class="btn s" data-a="paperX" aria-label="סגירה">${ic('x')}</button></div>
   ${k.first && k.last ? '' : `<p>עוד אין שם. אם הוא כתוב על הנייר, כותבים אותו כאן.</p><div class="two"><label class="f">שם פרטי<input id="p_f" data-i="pfn" maxlength="40" autocomplete="off" value="${esc(App.ui.pfn ?? k.first)}"></label><label class="f">שם משפחה<input id="p_l" data-i="pln" maxlength="40" autocomplete="off" value="${esc(App.ui.pln ?? k.last)}"></label></div>`}
   <p>${x.pending ? `כמה חתימות יש על הכרטיסייה הפתוחה שלו?${x.count ? ` ${plural(x.count, 'הסריקה של הכרטיס החדש תתווסף', 'הסריקות של הכרטיס החדש יתווספו')} לבד.` : ''}` : `${esc(oldSum(k, x))}. לתיקון לוחצים על המספר הנכון.`}</p>
-  <div class="nums">${Array.from({ length: ev + 1 }, (_, i) => `<button data-a="paperN" data-v="${i}" aria-pressed="${!x.pending && o === i}" class="${i === 0 ? 'z' : ''}">${i === 0 ? 'אין' : i}</button>`).join('')}</div>
-  <p class="sm mut">${ev} הן כרטיסייה מלאה שעוד לא ניתן עליה שובר.</p>
+  <div class="nums oldcard" data-a="paperSkip" role="group" aria-label="הכרטיסייה הישנה"><div class="sq">${Array.from({ length: ev }, (_, i) => signBox(i + 1, !x.pending && i < o, !x.pending && o === i + 1)).join('')}</div><button data-a="paperN" data-v="0" aria-pressed="${!x.pending && !o}" class="z">אין חתימות על הנייר</button></div>
+  <p class="sm mut">לוחצים על הריבוע האחרון שחתום בנייר. ${ev} הן כרטיסייה מלאה שעוד לא ניתן עליה שובר.</p>
   ${isAdm() ? `<div class="row"><span class="grow">כרטיסים להגרלה הגדולה, מכרטיסיות שכבר מילא${vs.length ? `<br><span class="sm mut">שוברים: ${vs.slice(-4).map(dm).join(', ')}</span>` : ''}</span><div class="step"><button class="btn s" data-a="paperF" data-v="${v - 1}" aria-label="כרטיסייה אחת פחות" ${v < 1 ? 'disabled' : ''}>−</button><b class="num">${v}</b><button class="btn s" data-a="paperF" data-v="${v + 1}" aria-label="עוד כרטיסייה" ${v > 19 ? 'disabled' : ''}>+</button></div></div>${v !== x.oldFull ? x.pending ? '<p class="sm">השינוי נשמר כשלוחצים על מספר החתימות.</p>' : `<button class="btn p" data-a="paperN" data-v="${Math.min(ev, o)}">שמירת מספר הכרטיסיות</button>` : ''}` : ''}</section>`;
 }
 function paperList() {
-  const q = (App.ui.ppq || '').trim(), inn = App.ui.pf === 'in', l = active().filter(k => q ? /^\d+$/.test(q) ? k.card.startsWith(q) : Core.kidName(k).includes(q) : X_(k).pending !== inn).sort((a, b) => (X_(b).count > 0) - (X_(a).count > 0) || byCard(a, b));
-  return l.length ? `<div class="list">${l.map(k => { const x = X_(k); return `<button class="li" data-a="paperK" data-v="${esc(k.id)}"><span class="tick">${esc(k.card)}</span><span class="grow"><span class="t">${esc(Core.kidName(k) || 'עוד אין שם')}</span>${x.pending ? '' : `<br><span class="sm mut">${esc(oldSum(k, x))}</span>`}</span>${x.pending ? x.count ? '<span class="tag y">כבר נסרק</span>' : '' : ic('check')}</button>`; }).join('')}</div>` : `<div class="empty">${q ? 'לא נמצא ילד מתאים' : inn ? 'עוד לא נקלטה אף כרטיסייה' : 'כל הכרטיסיות נקלטו'}</div>`;
+  const q = (App.ui.ppq || '').trim(), inn = App.ui.pf === 'in', l = (q ? seek(active(), q) : active().filter(k => X_(k).pending !== inn)).sort((a, b) => (X_(b).count > 0) - (X_(a).count > 0) || byCard(a, b));
+  return l.length ? `<div class="list">${l.map(k => { const x = X_(k); return `<button class="li" data-a="paperK" data-v="${esc(k.id)}"><span class="tick">${esc(k.card)}</span><span class="grow"><span class="t">${esc(Core.kidName(k) || 'עוד אין שם')}</span>${x.pending ? '' : `${Core.int(k.opening) ? mini(Math.min(N('every'), Core.int(k.opening)), N('every')) : '<br>'}<span class="sm mut">${esc(oldSum(k, x))}</span>`}</span>${x.pending ? x.count ? '<span class="tag y">כבר נסרק</span>' : '' : ic('check')}</button>`; }).join('')}</div>` : `<div class="empty">${q ? 'לא נמצא ילד מתאים' : inn ? 'עוד לא נקלטה אף כרטיסייה' : 'כל הכרטיסיות נקלטו'}</div>`;
 }
 INP.pq2 = v => { App.ui.ppq = v; $('#plist').innerHTML = paperList(); };
 INP.pfn = v => { App.ui.pfn = v; }; INP.pln = v => { App.ui.pln = v; }; const pclear = () => { App.ui.pn = App.ui.pfn = App.ui.pln = null; };
@@ -121,12 +133,14 @@ ACT.paper = d => { App.ui.pk = d.v || ''; pclear(); App.ui.ppq = ''; ACT.tab({ v
 ACT.paperK = d => { App.ui.pk = d.v; pclear(); App.scrollTop = true; document.activeElement?.blur(); render(1); }; ACT.paperX = () => { App.ui.pk = ''; pclear(); render(1); };
 ACT.paperF = d => { App.ui.pn = +d.v; render(1); };
 ACT.paperN = d => {
+  if (signSkip) return signSkip();
   const k = kid(App.ui.pk), b = X_(k), was = { stamps: Math.min(N('every'), Core.int(k.opening)), full: b.oldFull, pend: b.pending }, ch = isAdm() && App.ui.pn != null && App.ui.pn !== b.oldFull;
   const fn = (App.ui.pfn ?? '').trim(), ln = (App.ui.pln ?? '').trim(), nm = !(k.first && k.last) && (fn || ln);
-  if (!act('child.old', { id: k.id, stamps: +d.v, ...(ch ? { full: App.ui.pn } : {}), ...(nm ? { first: fn || k.first, last: ln || k.last } : {}) })) return; const x = X_(kid(k.id)); x.owed && !b.owed ? fx.pizza() : fx.ok(); App.ui.pk = ''; pclear(); App.ui.ppq = ''; App.scrollTop = true; render(1);
-  toast(`${Core.kidName(k)}: ${oldSum(kid(k.id), x)}${x.owed > b.owed ? he(x, '. מגיעה לו ', '. מגיעה לה ') + S('reward') : ''}`, { undo: () => { if (ch) act('child.old', { id: k.id, stamps: was.stamps, full: was.full }); if (was.pend) act('child.old', { id: k.id, undo: 1 }); else if (!ch) act('child.old', { id: k.id, stamps: was.stamps }); render(1); } });
+  if (!act('child.old', { id: k.id, stamps: +d.v, ...(ch ? { full: App.ui.pn } : {}), ...(nm ? { first: fn || k.first, last: ln || k.last } : {}) }, { quiet: 1 })) return; const x = X_(kid(k.id)), same = App.ui.pk;
+  signShow(+d.v, b.pending ? 0 : was.stamps, () => { x.owed && !b.owed ? fx.pizza() : fx.ok(); if (App.ui.pk !== same) return; App.ui.pk = ''; pclear(); App.ui.ppq = ''; App.scrollTop = true; render(1);
+  toast(`${Core.kidName(k)}: ${oldSum(kid(k.id), x)}${x.owed > b.owed ? he(x, '. מגיעה לו ', '. מגיעה לה ') + S('reward') : ''}`, { undo: () => { if (ch) act('child.old', { id: k.id, stamps: was.stamps, full: was.full }); if (was.pend) act('child.old', { id: k.id, undo: 1 }); else if (!ch) act('child.old', { id: k.id, stamps: was.stamps }); render(1); } }); });
 };
-ACT.paperEnd = () => { const l = untold().filter(k => X_(k).count).length; ask('לסיים את תקופת המעבר?', `${l ? `${plural(l, 'ילד אחד הגיע, והכרטיסייה הישנה שלו', 'ילדים הגיעו, והכרטיסייה הישנה שלהם')} עוד לא נקלטה. ` : ''}מעכשיו נספרות רק סריקות, ומי שלא מגיע מופיע כנעדר. אפשר לחזור לזה דרך ההגדרות.`, 'סיום', () => { if (act('settings.set', { values: { paper: '0' } }, { now: 1 })) { ACT.tab({ v: 'home' }); toast('תקופת המעבר הסתיימה'); } }); };
+ACT.paperEnd = () => { const l = untold().filter(k => X_(k).count).length; ask('לסיים את תקופת המעבר?', `${l ? `${plural(l, 'ילד אחד הגיע, והכרטיסייה הישנה שלו', 'ילדים הגיעו, והכרטיסייה הישנה שלהם')} עוד לא נקלטה. ` : ''}מעכשיו נספרות רק סריקות. אפשר לחזור לזה דרך ההגדרות.`, 'סיום', () => { if (act('settings.set', { values: { paper: '0' } }, { now: 1 })) { ACT.tab({ v: 'home' }); toast('תקופת המעבר הסתיימה'); } }); };
 /* ---------- שוברים מהאקסל שאין להם ילד: שם חלקי, או ילד שלא רשום ---------- */
 const vopen = sack => { const cut = Core.oldCut(App.db); return App.db.old_cards.filter(o => Core.live(o) && !o.child_id && (sack === undefined || (o.date > cut) === sack)).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : a.no - b.no); };
 /* כמה ימים בין השובר הזה לשובר הקרוב של הילד. כרטיסייה מתמלאת בעשרה שבועות בערך, ולכן מי שקיבל שובר סמוך מוצע אחרון */
@@ -190,12 +204,12 @@ ACT.reopenS = d => { if (act('session.update', { id: d.v, status: 'open' })) ACT
 ACT.cancelS = d => { closeSheet(); ask('לבטל את המפגש?', 'החתימות של הערב הזה לא ייספרו לאף ילד. משתמשים בזה כשמפגש נפתח בטעות.', 'ביטול המפגש', () => act('session.update', { id: d.v, status: 'canceled' }), 1); };
 
 /* ---------- ילדים ---------- */
-VIEWS.a_kids = () => ({ band: `<h1>${plural(active().length, 'ילד אחד', 'ילדים')}</h1><div class="row" style="margin-top:14px"><div class="search grow" style="color:var(--ink)">${ic('search')}<input id="kq" data-i="kq" placeholder="שם, משפחה, מספר או טלפון" aria-label="חיפוש" value="${esc(App.ui.kq || '')}"></div><button class="btn y" data-a="addKid" aria-label="ילד חדש">${ic('plus')}</button></div>`,
+VIEWS.a_kids = () => ({ band: `<h1>${plural(active().length, 'ילד אחד', 'ילדים')}</h1><div class="row" style="margin-top:14px"><div class="search grow" style="color:var(--ink)">${ic('search')}<input id="kq" data-i="kq" placeholder="${seekPh()}" aria-label="חיפוש" value="${esc(App.ui.kq || '')}"></div><button class="btn y" data-a="addKid" aria-label="ילד חדש">${ic('plus')}</button></div>`,
   main: `<div class="row"><div class="chips grow">${[['', 'לפי מספר'], ['name', 'לפי שם'], ['off', 'לא פעילים']].map(([k, l]) => `<button data-a="set" data-k="ks" data-v="${k}" aria-pressed="${(App.ui.ks || '') === k}">${l}</button>`).join('')}</div></div>
   <label class="f">כיתה<select id="kg" data-c="kg"><option value="">כל הכיתות</option>${grades().map(g => `<option ${App.ui.kg === g ? 'selected' : ''} value="${esc(g)}">${esc(gr(g))}</option>`).join('')}</select></label><div id="list">${VIEWS.list_kids()}</div>` });
 VIEWS.list_kids = () => {
-  const q = (App.ui.kq || '').trim(), u = App.ui.ks, qp = q.replace(/\D/g, ''), X = k => st().by.get(k.id);
-  let l = App.db.children.filter(k => (u === 'off' ? k.status === 'inactive' : k.status === 'active') && (!App.ui.kg || gnow(k) === App.ui.kg) && (!q || Core.kidName(k).includes(q) || k.card === q || (qp.length > 4 && (fam(k.family_id)?.phone1 || '').includes(qp))));
+  const q = (App.ui.kq || '').trim(), u = App.ui.ks, X = k => st().by.get(k.id);
+  let l = seek(App.db.children.filter(k => (u === 'off' ? k.status === 'inactive' : k.status === 'active') && (!App.ui.kg || gnow(k) === App.ui.kg)), q);
   l.sort(u === 'name' ? (a, b) => (a.last + a.first).localeCompare(b.last + b.first, 'he') : byCard);
   const m = App.ui.kall ? l.length : 60;
   return l.length ? `<div class="list">${l.slice(0, m).map(k => { const x = X(k); return `<button class="li" data-a="kid" data-v="${esc(k.id)}"><span class="tick">${esc(k.card)}</span><span class="grow"><span class="t">${esc(Core.kidName(k))}</span> <span class="sm mut">${esc(gr(gnow(k)))}</span>${mini(x.inCard, N('every'))}</span>${x.owed ? `<span class="tag y">מגיע ${esc(S('reward'))}</span>` : `<span class="sm mut">${x.inCard} מתוך ${N('every')}</span>`}</button>`; }).join('')}</div>${l.length > m ? `<button class="btn full" style="margin-top:12px" data-a="set" data-k="kall" data-v="1">להציג את כל ${l.length}</button>` : ''}` : '<div class="empty">אין ילדים שמתאימים לחיפוש</div>';
@@ -204,9 +218,9 @@ INP.kq = v => { App.ui.kq = v; $('#list').innerHTML = VIEWS.list_kids(); }; INP.
 
 ACT.addKid = () => { const q = (App.ui.wall || App.ui.kq || '').trim(); kidForm({ name: /^\d*$/.test(q) ? '' : q }); };
 function kidForm(o = {}) {
-  const s = !o.vou && openSession(), nx = o.card || Core.nextCard(App.db), [a, ...b] = (o.name || '').split(' ');
+  const s = !o.vou && openSession(), nx = o.card || Core.nextCard(App.db), sp = Core.splitName(o.name, App.db.children), a = sp.first, b = sp.last;
   openSheet({ title: 'ילד חדש', o, html: () => `<form class="col" data-f="addKid"><div class="box soft row"><span class="tick on">${nx}</span><span>${o.card ? 'הכרטיס שנסרק. יוצמד לילד הזה' : o.vou ? 'כרטיס ' + nx + ' נשמר לו. מוציאים אותו מהערימה, או מדפיסים' : 'לוקחים כרטיס ' + nx + ' מהערימה ונותנים לילד'}</span></div>
-  <div class="two"><label class="f">שם פרטי<input name="first" id="n_first" required maxlength="40" value="${esc(a)}" autocomplete="off"></label><label class="f">שם משפחה<input name="last" id="n_last" required maxlength="40" value="${esc(b.join(' '))}" autocomplete="off" list="fams"></label></div><datalist id="fams">${[...new Set(App.db.children.map(k => k.last))].map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+  <div class="two"><label class="f">שם פרטי<input name="first" id="n_first" required maxlength="40" value="${esc(a)}" autocomplete="off"></label><label class="f">שם משפחה<input name="last" id="n_last" required maxlength="40" value="${esc(b)}" autocomplete="off" list="fams"></label></div><datalist id="fams">${[...new Set(App.db.children.map(k => k.last))].map(x => `<option value="${esc(x)}">`).join('')}</datalist>
   <button type="submit" class="btn p big">${s ? 'רישום וסימון שהגיע' : 'רישום'}</button>
   <details><summary style="min-height:44px;cursor:pointer" class="mut">פרטים נוספים, אפשר גם אחר כך</summary><div class="col"><div class="two"><label class="f">כיתה<select name="grade">${gradeOpts('')}</select></label>${sexSel('')}</div><label class="f">טלפון הורה<input name="phone" type="tel" inputmode="tel"></label><div class="two"><label class="f">מספר כרטיס<input name="card" inputmode="numeric" value="${nx}"></label><label class="f">חתימות מהכרטיסייה הישנה<input name="opening" inputmode="numeric" placeholder="0"></label></div></div></details></form>
   ${o.card ? `<button class="btn" data-a="attach" data-v="${nx}">זה כרטיס חדש לילד שכבר רשום</button>` : ''}` }); setTimeout(() => $('#n_first')?.focus(), 60);
@@ -218,8 +232,8 @@ FORM.addKid = (o, f) => {
   closeSheet(); fx.ok(); App.ui.wall = App.ui.kq = ''; if (sh.o?.vou) return vset(sh.o.vou, r.id); render(1); toast(o.first + ' נרשם, כרטיס ' + r.card); 
 };
 ACT.attach = d => { const o = App.sheets.at(-1).o; closeSheet(); pickKid('למי שייך כרטיס ' + d.v + '?', id => { if (act('child.card', { id, card: d.v })) { const s = openSession(); if (s) act('att.mark', { session_id: s.id, child_id: id, method: 'scan' }); toast('הכרטיס הוחלף. כל החתימות נשמרו'); } }); };
-function pickKid(title, fn) { openSheet({ title, pick: fn, html: () => `<div class="search">${ic('search')}<input id="pq" data-i="pq" placeholder="שם או מספר" aria-label="חיפוש ילד" autocomplete="off"></div><div id="pl">${pickList('')}</div>` }); setTimeout(() => $('#pq')?.focus(), 60); }
-const pickList = q => { const l = active().filter(k => !q || Core.kidName(k).includes(q) || k.card === q).sort((a, b) => Core.kidName(a).localeCompare(Core.kidName(b), 'he')).slice(0, 30); return `<div class="list">${l.map(k => `<button class="li" data-a="picked" data-v="${esc(k.id)}"><span class="tick">${esc(k.card)}</span><span class="t">${esc(Core.kidName(k))}</span></button>`).join('')}</div>`; };
+function pickKid(title, fn) { openSheet({ title, pick: fn, html: () => `<div class="search">${ic('search')}<input id="pq" data-i="pq" placeholder="${seekPh()}" aria-label="חיפוש ילד" autocomplete="off"></div><div id="pl">${pickList('')}</div>` }); setTimeout(() => $('#pq')?.focus(), 60); }
+const pickList = q => { const l = seek(active(), q).sort((a, b) => Core.kidName(a).localeCompare(Core.kidName(b), 'he')).slice(0, 30); return `<div class="list">${l.map(k => `<button class="li" data-a="picked" data-v="${esc(k.id)}"><span class="tick">${esc(k.card)}</span><span class="t">${esc(Core.kidName(k))}</span></button>`).join('')}</div>`; };
 INP.pq = v => { $('#pl').innerHTML = pickList(v.trim()); }; ACT.picked = d => { const s = App.sheets.at(-1); closeSheet(); s.pick(d.v); };
 
 ACT.kid = d => openSheet({ live: 1, title: () => Core.kidName(kid(d.v)), html: () => {

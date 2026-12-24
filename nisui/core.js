@@ -164,6 +164,26 @@ var Core = (function () {
     }).filter(function (x) { return x.n > 0; }).sort(function (a, b) { return b.n - a.n || a.k.card - b.k.card; });
     return l.filter(function (x) { return x.n === l[0].n || w.length > 1; }).map(function (x) { return x.k; });
   }
+  /* שם אחד לשם פרטי ושם משפחה. מה שכבר רשום מלמד מה משפחה ומה פרטי, גם כשהסדר הפוך. בלי רמז: המילה האחרונה היא המשפחה */
+  function splitName(name, kids) {
+    var t = String(name || '').trim().split(/\s+/).filter(Boolean), n = t.length, L = {}, F = {}, i, W = function (a) { return words(a.join(' ')).join(' '); };
+    if (n < 2) return { first: t[0] || '', last: '', sure: false };
+    (kids || []).forEach(function (k) { if (k.last) L[W([k.last])] = 1; if (k.first) F[W([k.first])] = 1; });
+    var fwd = function (i, s) { return { first: t.slice(0, i).join(' '), last: t.slice(i).join(' '), sure: s }; }, rev = function (i) { return { first: t.slice(i).join(' '), last: t.slice(0, i).join(' '), sure: true }; };
+    for (i = 1; i < n; i++) if (L[W(t.slice(i))]) return fwd(i, true);
+    for (i = n - 1; i > 0; i--) if (L[W(t.slice(0, i))] && (F[W(t.slice(i))] || !F[W(t.slice(0, i))])) return rev(i);
+    for (i = 1; i < n; i++) if (F[W(t.slice(i))] && !F[W(t.slice(0, i))]) return rev(i);
+    return fwd(n > 2 && /^(בן|בר|אבן|אבו|דה|בית|אל)$/.test(t[n - 2]) ? n - 2 : n - 1, false);
+  }
+  /* חיפוש אחד לכל המסכים: חלקי מילים בכל סדר, מספר כרטיס, או טלפון למי שמותר לו לראות טלפונים. אין תוצאה: מוצעים שמות דומים */
+  function find(kids, q, phoneOf) {
+    q = String(q || '').trim(); if (!q) return kids; var d = q.replace(/\D/g, ''), w;
+    if (d && !/[^\d\s+().-]/.test(q)) { var p = d.replace(/^972/, '0'); return kids.filter(function (k) { return (d.length < 5 && String(k.card).indexOf(d) === 0) || (phoneOf && p.length > 3 && String(phoneOf(k) || '').indexOf(p) >= 0); }); }
+    w = words(q); if (!w.length) return [];
+    var fit = function (t, ks, hit) { if (!t.length) return true; for (var i = 0; i < ks.length; i++) if (hit(ks[i], t[0]) && fit(t.slice(1), ks.slice(0, i).concat(ks.slice(i + 1)), hit)) return true; return false; };
+    var by = function (hit) { return kids.filter(function (k) { return fit(w, words(k.first + ' ' + k.last).concat(String(k.card)), hit); }); }, r = by(function (x, t) { return x.indexOf(t) === 0; });
+    if (!r.length) r = by(function (x, t) { return t.length > 1 && x.indexOf(t) > 0 || x.indexOf(t) === 0; }); return r.length || q.length < 3 ? r : nearNames(kids, q);
+  }
   /* ---------- כיתה לפי שנת לימודים. נשמר מה נרשם ומתי, והכיתה בכל תאריך מחושבת ---------- */
   var SCALE = 'גן,א,ב,ג,ד,ה,ו,ז,ח,ט,י,יא,יב'.split(',');
   function schoolYear(day) { return +day.slice(0, 4) + (+day.slice(5, 7) >= 9 ? 1 : 0); }
@@ -925,6 +945,6 @@ var Core = (function () {
 
   return { TABLES: TABLES, DEFAULTS: DEFAULTS, KEYS: KEYS, empty: empty, get: get, put: put, setting: setting, run: run, handle: handle, auth: auth, view: view, stats: stats, bookReport: bookReport,
     plan: plan, span: span, spanItems: spanItems, spanLabel: spanLabel, chunk: chunk, pack: pack, unpack: unpack, nextStudy: nextStudy, books: cat, heb: heb,
-    present: present, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, nextGrand: nextGrand, childByCard: childByCard, family: family, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
+    present: present, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, nextGrand: nextGrand, childByCard: childByCard, family: family, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, splitName: splitName, find: find, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
