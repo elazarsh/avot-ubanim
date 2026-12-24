@@ -4,11 +4,11 @@ const FLAME = '<svg class="flame" viewBox="0 0 100 130" aria-hidden="true"><path
 /* דרגות לפי סך הפתקים. רק עולים, אף פעם לא יורדים */
 const LEVELS = [0, 4, 12, 25, 45, 80];
 const level = n => { const nm = Core.levels(S('levels')); let i = LEVELS.length - 1; while (LEVELS[i] > n) i--; return { i, name: nm[i], next: LEVELS[i + 1] && [LEVELS[i + 1], nm[i + 1]], from: LEVELS[i] }; };
-const consent = () => `מסכימים שהשם ומספר החתימות יישמרו, בשביל ה${esc(S('reward'))} וההגרלה. האחראי על המידע הוא ${esc(S('manager') || 'מנהל התוכנית')}.`;
+const consent = () => `מסכימים שהשם, מספר החתימות וכל פרט נוסף שכתבתם כאן יישמרו, בשביל ה${esc(S('reward'))} וההגרלה. האחראי על המידע הוא ${esc(S('manager') || 'מנהל התוכנית')}.`;
 /* מה נשמר, למה ומי רואה. אותו נוסח בטופס החיבור ובתפריט ההורים. ADR 0006 */
-const keepInfo = () => `<p><b>שומרים:</b> שם הילד, מספר הכרטיס, החתימות והתאריך של כל אחת, ה${esc(S('reward'))} והזכיות. טלפון או מייל רק אם בחרתם לתת אותם, כדי לשחזר את הכניסה. מה שמסמנים במפת הספר נשמר גם הוא. האחראי יכול לרשום כיתה ובן או בת, לסטטיסטיקה.</p><p><b>לא שומרים:</b> תאריך לידה, תמונות, כתובת או מיקום. אין רשימה של מי שלא הגיע, ולא שולחים על זה הודעות.</p><p><b>למה:</b> כדי לדעת למי מגיעה ${esc(S('reward'))} ומי משתתף בהגרלה. לא חייבים להתחבר לאפליקציה, וגם בלי חיבור הילד צובר ומקבל.</p><p><b>מי רואה:</b> רק ${esc(S('manager') || 'האחראי')} ומי שמפעיל איתו את התוכנית. משפחות אחרות לא רואות, והמידע לא נמסר לאף גורם אחר. הוא נשמר בגיליון פרטי בגוגל.</p><p><b>מחיקה או תיקון:</b> ${S('manager_phone') ? `<a target="_blank" rel="noopener" href="${esc(wa(S('manager_phone'), ''))}">כותבים ל${esc(S('manager') || 'אחראי')}</a>` : 'אומרים לאחראי'}, והפרטים נמחקים. מהגיבויים הם נעלמים תוך חודשיים בערך.</p>`;
+const keepInfo = () => `<p><b>שומרים:</b> שם הילד, מספר הכרטיס, החתימות והתאריך של כל אחת, ה${esc(S('reward'))} והזכיות. טלפון או מייל רק אם בחרתם לתת אותם, כדי לשחזר את הכניסה. מה שמסמנים במפת הספר נשמר גם הוא. כיתה ובן או בת נשמרים לסטטיסטיקה, אם אתם או האחראי כתבתם אותם. אם לא כתבו, הילד נרשם כבן.</p><p><b>לא שומרים:</b> תאריך לידה, תמונות, כתובת או מיקום. אין רשימה של מי שלא הגיע, ולא שולחים על זה הודעות.</p><p><b>למה:</b> כדי לדעת למי מגיעה ${esc(S('reward'))} ומי משתתף בהגרלה. לא חייבים להתחבר לאפליקציה, וגם בלי חיבור הילד צובר ומקבל.</p><p><b>מי רואה:</b> רק ${esc(S('manager') || 'האחראי')} ומי שמפעיל איתו את התוכנית. משפחות אחרות לא רואות, והמידע לא נמסר לאף גורם אחר. הוא נשמר בגיליון פרטי בגוגל.</p><p><b>מחיקה או תיקון:</b> ${S('manager_phone') ? `<a target="_blank" rel="noopener" href="${esc(wa(S('manager_phone'), ''))}">כותבים ל${esc(S('manager') || 'אחראי')}</a>` : 'אומרים לאחראי'}, והפרטים נמחקים. מהגיבויים הם נעלמים תוך חודשיים בערך.</p>`;
 const slips = n => plural(n, 'פתק אחד', 'פתקים'), saved = () => DEMO ? null : LS.get('key');
-const BADGES = k => [['star', 'הפתק הראשון', k.all >= 1], ['cal', '3 מפגשים ברצף', k.best >= 3], ['pizza', S('reward') + ' ראשונה', k.earned >= 1 || k.all > k.total], ['cal', '6 מפגשים ברצף', k.best >= 6], ['cup', 'זכייה בהגרלה', k.wins >= 1], ['book', 'סיום ספר', k.books.some(b => b.finished && b.status !== 'active')]];
+const BADGES = k => [['star', 'הפתק הראשון', k.all >= 1], ['cal', '3 מפגשים ברצף', k.best >= 3], ['pizza', S('reward') + ' ראשונה', k.earned >= 1 || k.all > k.total], ['cal', '6 מפגשים ברצף', k.best >= 6], ['cup', 'זכייה בהגרלה', k.wins >= 1], ['book', 'סיום ספר', k.books.some(b => b.finished && (b.plan || b.status !== 'active'))]];
 
 /* סדר קבוע, לפי הכרטיס. שם פרטי מספיק בתוך המשפחה, אלא אם יש שניים כאלה */
 const famKids = () => App.view.kids.slice().sort((a, b) => a.card - b.card), short = (k, ks) => k.first && ks.filter(x => x.first === k.first).length < 2 ? k.first : Core.kidName(k);
@@ -28,6 +28,7 @@ function famView(v, ks) {
   <div class="main kidmain">${msgBox(v.messages[0])}
   ${famBooks(ks).map(b => studyFam(ks, b)).join('')}
   ${nextBox(ks[0])}
+  ${shelf(ks)}
   ${crew(famBooks(ks)[0])}
   ${pend.length ? `<section class="box soft row oldpaper">${ic('card')}<div class="grow"><h3>מביאים את הכרטיסיות הישנות</h3><p class="sm">של ${nm(pend)}. נותנים לאחראי במפגש, והחתימות שעליהן יתווספו לכאן.</p></div></section>` : ''}
   <section class="pzbox ${f.owed.length ? 'yes' : ''}"><div class="slice">${SLICE}</div><div class="grow">${f.owed.length ? `<h2>מגיעה ${rw} ל${nm(f.owed)}!</h2><p>אומרים לאחראי במפגש ומקבלים.</p>` : f.next ? `<h2>ה${rw} הבאה: ${esc(short(f.next, ks))}</h2><p>עוד ${slips(f.next.toNext)}. כל ${ev} פתקים מקבלים ${rw}.</p>` : `<h2>סופרים גם את הנייר</h2><p>כל ${ev} פתקים מקבלים ${rw}.</p>`}</div></section>
@@ -52,6 +53,7 @@ VIEWS.family = () => {
   <div class="main kidmain">${msgBox(v.messages[0])}
   ${study.map(b => studyBox(k, b)).join('')}
   ${nextBox(k)}
+  ${shelf([k])}
   ${crew(study[0])}
   ${k.pending ? `<section class="box soft row oldpaper">${ic('card')}<div class="grow"><h3>מביאים את הכרטיסייה הישנה</h3><p class="sm">נותנים אותה לאחראי במפגש, והחתימות שעליה יתווספו לכאן.</p></div></section>` : ''}
   <section class="pzbox ${k.owed ? 'yes' : ''}"><div class="slice">${SLICE}</div><div class="grow">${k.owed ? `<h2>מגיעה לך ${esc(S('reward'))}!</h2><p>${k.owed > 1 ? `מחכות לך ${k.owed}. ` : ''}אומרים לאחראי במפגש ומקבלים.</p>` : `<h2>${k.pending ? 'סופרים גם את הנייר' : `עוד ${slips(k.toNext)} ל${esc(S('reward'))}`}</h2><p>כל ${ev} פתקים מקבלים ${esc(S('reward'))}.</p>`}${k.given ? `<p class="sm">כבר קיבלת ${k.given === 1 ? 'פעם אחת' : k.given + ' פעמים'}${k.pizzas.length ? ', לאחרונה ב-' + dm(k.pizzas.map(p => p.ts).sort().at(-1)) : ''}.</p>` : ''}</div></section>
@@ -130,6 +132,7 @@ function claimView() {
   if (s === 'form') return B(c.stamps ? `כבר יש כאן ${slips(c.stamps)}!` : 'הכרטיס מוכן', c.first ? `זה הכרטיס של ${esc(c.first)}. בודקים שהשם נכון, וזהו` : 'כותבים את שם הילד, וזהו') + `<div class="main">${c.pending ? '<p class="box soft">החתימות מהכרטיסייה הישנה יתווספו אחרי שמוסרים אותה לאחראי במפגש.</p>' : ''}<form class="col" data-f="claim">
     ${kids.length ? `<label class="f">של מי הכרטיס?<select name="child_id" data-c="cwho" id="c_w"><option value="">ילד נוסף</option>${kids.map(k => `<option value="${esc(k.id)}" ${App.ui.cw === k.id ? 'selected' : ''}>${esc(Core.kidName(k))}, במקום הכרטיס שאבד</option>`).join('')}</select></label>` : ''}
     ${App.ui.cw && kids.length ? '<p>כל הפתקים הקודמים נשמרים ועוברים לכרטיס החדש.</p>' : `<div class="two"><label class="f">שם פרטי של הילד<input name="first" id="c_f" required maxlength="40" autocomplete="off" value="${esc(c.first)}"></label><label class="f">שם משפחה<input name="last" id="c_l" required maxlength="40" autocomplete="family-name" value="${esc(c.last || (fam_ ? App.view.family.name : ''))}"></label></div>`}
+    ${App.ui.cw && kids.length ? '' : `<details class="more"><summary style="min-height:44px;cursor:pointer">כיתה, בן או בת. לא חובה</summary><div class="two"><label class="f">כיתה<select name="grade">${gradeOpts('', 'לא לכתוב')}</select></label>${sexPick('')}</div></details>`}
     ${fam_ ? '' : `<details ${c.phone ? 'open' : ''}><summary style="min-height:44px;cursor:pointer">טלפון או מייל, לא חובה</summary><div class="col"><p class="sm mut">רק כדי שנוכל להחזיר לכם את הכניסה אם תאבד.</p><label class="f">טלפון<input name="phone1" id="c_p" type="tel" autocomplete="tel" value="${esc(c.phone)}"></label><label class="f">מייל<input name="email" id="c_m" type="email" dir="ltr" autocomplete="email"></label></div></details><label class="ck"><input type="checkbox" name="consent" value="1" id="c_ok" required><span>${consent()}</span></label><button type="button" class="btn s" data-a="fKeep">מה בדיוק נשמר?</button>`}
     <button class="btn p big" type="submit">חיבור הכרטיס</button></form></div>`;
   if (s === 'first') return B('זו הפעם הראשונה שלכם כאן?', c.first ? `המספר והקוד נכונים. זה הכרטיס של ${esc(c.first)}, ועוד אף הורה לא נרשם איתו` : 'המספר והקוד נכונים, אבל עוד לא נרשמתם עם הכרטיס הזה') + `<div class="main"><button class="btn p big" data-a="claimStep" data-v="form">כן, להירשם עכשיו</button><p class="sm mut">לא צריך להקליד שוב. ${c.first ? 'נשאר רק לאשר את השם' : 'נשאר רק לכתוב את שם הילד'}.</p><button class="btn" data-a="claimStep" data-v="was">לא, כבר נרשמתי</button></div>`;
@@ -152,7 +155,7 @@ async function claimAsk(o, f, login) {
 FORM.cfind = (o, f) => claimAsk(o, f, 0); FORM.clogin = (o, f) => claimAsk(o, f, 1);
 function enter(token) { App.claim = null; App.ui = {}; if (DEMO) { Demo.keys.family = token; return ACT.demoRole({ v: 'family' }); } LS.set('key', token); history.replaceState(null, '', location.pathname + '#k=' + token); boot(); }
 FORM.claim = async o => {
-  const r = await send('card.claim', { card: App.claim.card, code: App.claim.code, first: o.first, last: o.last, child_id: o.child_id || '', ...(App.role === 'family' ? {} : { family: { name: o.last, phone1: o.phone1, email: o.email }, consent: o.consent === '1' }) }); if (!r) return;
+  const r = await send('card.claim', { card: App.claim.card, code: App.claim.code, first: o.first, last: o.last, child_id: o.child_id || '', ...(o.grade ? { grade: o.grade } : {}), ...(o.sex === 'f' ? { sex: 'f' } : {}), ...(App.role === 'family' ? {} : { family: { name: o.last, phone1: o.phone1, email: o.email }, consent: o.consent === '1' }) }); if (!r) return;
   if (r.known) { App.ui.cs = 'login'; App.ui.cknown = 1; App.claim = {}; return render(1); }
   fx.win(); if (r.token) return enter(r.token); App.claim = null; App.ui = { fk: r.child_id }; if (!DEMO) history.replaceState(null, '', location.pathname); App.scrollTop = true; render(1);
 };

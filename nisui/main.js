@@ -89,7 +89,7 @@ const sheetInner = s => `<header><h2>${esc(typeof s.title === 'function' ? s.tit
 function openSheet(s) { const o = document.createElement('div'); o.className = 'ov'; o.innerHTML = `<div class="sheet ${s.tall ? 'tall' : ''}" role="dialog" aria-modal="true" tabindex="-1"></div>`; s.el = o; s.back = document.activeElement; App.sheets.push(s); o.firstElementChild.innerHTML = sheetInner(s); document.body.append(o); o.addEventListener('pointerdown', e => { if (e.target === o) closeSheet(); }); o.firstElementChild.focus({ preventScroll: true }); return s; }
 /* מקלדת פתוחה מקצרת את האזור הנראה, לא את הדף. החלוניות יושבות רק באזור הנראה, והתוצאות של חיפוש לא מוסתרות */
 { const vv = window.visualViewport, fit = () => { const r = document.documentElement.style; r.setProperty('--vh', Math.round(vv.height * vv.scale) + 'px'); r.setProperty('--vt', Math.round(vv.offsetTop) + 'px'); }; if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit(); } }
-document.addEventListener('focusin', e => { const s = e.target.closest?.('.main .search, .band .search'); if (s) setTimeout(() => s.isConnected && s.scrollIntoView({ block: 'start', behavior: 'smooth' }), 260); });
+document.addEventListener('focusin', e => { if (e.target.dataset?.sel) e.target.fresh = 1; /* נגיעה ראשונה בשדה מסמנת את מה שכתוב בו, וההקלדה מחליפה */ const s = e.target.closest?.('.main .search, .band .search'); if (s) setTimeout(() => s.isConnected && s.scrollIntoView({ block: 'start', behavior: 'smooth' }), 260); });
 function closeSheet(all) { do { const s = App.sheets.pop(); if (!s) break; s.el.remove(); s.bye?.(); s.back?.isConnected && s.back.focus({ preventScroll: true }); } while (all === true); }
 function ask(title, text, yes, fn, danger) { openSheet({ title, html: () => `<p>${esc(text)}</p><div class="two"><button class="btn" data-a="closeSheet">חזרה</button><button class="btn ${danger ? 'r' : 'p'}" data-a="yes">${esc(yes)}</button></div>`, yes: fn }); }
 ACT.yes = () => { const s = App.sheets.at(-1); closeSheet(); s.yes(); };
@@ -101,6 +101,7 @@ ACT.copy = d => copy(d.v);
 
 document.addEventListener('click', e => { const el = e.target.closest('[data-a]'); if (!el || el.disabled) return; if (el.tagName !== 'A' || el.getAttribute('href')?.startsWith('#')) e.preventDefault(); ACT[el.dataset.a]?.(el.dataset, el, e); });
 document.addEventListener('submit', async e => { e.preventDefault(); const f = e.target, b = f.querySelector('[type=submit]'), o = {}; new FormData(f).forEach((v, k) => { o[k] = v; }); if (b) b.disabled = true; try { document.activeElement?.blur(); await FORM[f.dataset.f]?.(o, f); } finally { if (b) b.disabled = false; } });
+document.addEventListener('click', e => { if (e.target.fresh) { e.target.fresh = 0; e.target.select?.(); } });
 document.addEventListener('input', e => { const k = e.target.dataset?.i; if (k) INP[k]?.(e.target.value, e.target); });
 document.addEventListener('change', e => { const k = e.target.dataset?.c; if (k) INP[k]?.(e.target.value, e.target); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (App.sheets.length) closeSheet(); else if (Print.on) Print.close(); else if (Scan.on) Scan.close(); else if (Raffle.on) Raffle.close(); } });

@@ -12,7 +12,7 @@ var Core = (function () {
     books: ['id', 'name', 'unit', 'units', 'start', 'end', 'siyum', 'rule', 'threshold', 'status', 'plan', 'first', 'pos', 'pace', 'day', 'next_date', 'next_from', 'next_to'],
     sessions: ['id', 'date', 'book_id', 'topic', 'status', 'opened', 'closed', 'note', 'from', 'to'],
     attendance: ['id', 'session_id', 'child_id', 'ts', 'method', 'by', 'canceled'],
-    progress: ['id', 'book_id', 'child_id', 'units', 'override', 'by', 'ts', 'done'],
+    progress: ['id', 'book_id', 'child_id', 'units', 'override', 'by', 'ts', 'done', 'approved'],
     draws: ['id', 'session_id', 'child_id', 'prize', 'ts', 'by', 'canceled'],
     pizzas: ['id', 'child_id', 'milestone', 'ts', 'by', 'canceled'],
     donations: ['id', 'family_id', 'name', 'amount', 'method', 'purpose', 'date', 'status', 'note', 'by', 'ts'],
@@ -21,7 +21,7 @@ var Core = (function () {
     log: ['id', 'ts', 'role', 'by', 'action', 'detail'],
     subs: ['id', 'family_id', 'endpoint', 'topics', 'status', 'ts'],
     messages: ['id', 'ts', 'title', 'body', 'topic', 'audience', 'families', 'status', 'sent', 'by'],
-    grands: ['id', 'date', 'prizes', 'status', 'opened', 'closed', 'by'],
+    grands: ['id', 'date', 'prizes', 'status', 'opened', 'closed', 'by', 'opened_on'],
     grand_entries: ['id', 'grand_id', 'child_id', 'tickets', 'ts'],
     grand_wins: ['id', 'grand_id', 'child_id', 'prize', 'ts', 'by', 'canceled'],
     old_cards: ['id', 'child_id', 'date', 'src', 'ts', 'canceled', 'name', 'no', 'grade'], /* כרטיסיות נייר שהתמלאו לפני המערכת, שורה לכל שובר פיצה. בלי ילד: מחכה לשיוך */
@@ -237,6 +237,7 @@ var Core = (function () {
     var i = SCALE.indexOf(k.grade || ''); if (i < 0 || !isDate(k.grade_on) || !day) return k.grade || '';
     i += schoolYear(day) - schoolYear(k.grade_on); return i < 0 ? '' : SCALE[i] || 'בוגר';
   }
+  /* רוב הילדים בנים, ולכן זו ברירת המחדל ברישום. ״לא ידוע״ נשמר רק כשבוחרים בו */
   function sexOf(v) { return v === 'm' || v === 'f' ? v : ''; }
   /* ---------- חישובים ---------- */
   /* ההגרלה הגדולה האחרונה שהייתה לפני המערכת: הסתיימה, ומעולם לא נפתחה כאן */
@@ -275,7 +276,7 @@ var Core = (function () {
     var k = b && Object.prototype.hasOwnProperty.call(cat(), b.plan || '') && cat()[b.plan]; if (!k) return null;
     var first = int(b.first) || k.first, key = b.plan + '|' + first; if (plans[key]) return plans[key];
     var p = { id: b.plan, name: k.name, credit: k.credit, site: k.site, first: first, refs: [], at: {}, ch: [] };
-    Object.keys(k.chapters).map(Number).sort(function (x, y) { return x - y; }).filter(function (n) { return n >= first; }).forEach(function (n) {
+    Object.keys(k.chapters).map(Number).sort(function (x, y) { return x - y; }).filter(function (n) { return n >= first && n <= (k.last || 99); }).forEach(function (n) {
       p.ch.push({ n: n, name: k.chapters[n][0], items: k.chapters[n][1].split('|').map(function (t, i) { var r = n + ':' + (i + 1); p.at[r] = p.refs.length; p.refs.push(r); return { ref: r, n: i + 1, title: t, url: k.base + pad(n, 2) + '-' + pad(i + 1, 2) + '/' }; }) });
     });
     return plans[key] = p;
@@ -327,7 +328,7 @@ var Core = (function () {
         /* מה שנלמד = הלכות של מפגשים שהגיע אליהם, ומה שהמשפחה סימנה. סיום רק באישור המנהל */
         var met = {}, mine = {}, tot = 0, raw = unpack(p.done); spans.forEach(function (s) { if (x.here.has(s.id)) s.refs.forEach(function (r) { met[r] = 1; }); }); for (var r0 in raw) if (p_.at[r0] !== undefined) mine[r0] = 1;
         p_.refs.forEach(function (r) { if (met[r] || mine[r]) tot++; }); var ln = p_.refs.length - tot;
-        return { child: k, attended: n, pct: ses.length ? Math.round(100 * n / ses.length) : 0, units: tot, done: tot, left: ln, ready: ln === 0, met: met, mine: mine, finished: p.override === 'yes', how: p.override === 'yes' ? 'אישור מנהל' : '', override: p.override === 'yes' ? 'yes' : '', gap: ln };
+        return { child: k, attended: n, pct: ses.length ? Math.round(100 * n / ses.length) : 0, units: tot, done: tot, left: ln, ready: ln === 0, met: met, mine: mine, finished: p.override === 'yes', how: p.override === 'yes' ? 'אישור מנהל' : '', override: p.override === 'yes' ? 'yes' : '', on: p.override === 'yes' ? p.approved || '' : '', gap: ln };
       }
       var pct = ses.length ? Math.round(100 * n / ses.length) : 0, u = int(p.units), auto, how;
       if (b.rule === 'units') { auto = int(b.units) > 0 && u >= int(b.units); how = 'לימוד'; } else { auto = ses.length > 0 && n >= need_; how = 'נוכחות'; }
@@ -343,7 +344,7 @@ var Core = (function () {
     return db.attendance.filter(function (a) { return a.session_id === sessionId && live(a); }).sort(function (a, b) { return a.ts < b.ts ? -1 : 1; });
   }
   /* ההגרלה הגדולה של אותו ערב, או null. עד שנפתחה קובע התאריך שלה, ואחרי זה היום שבו נפתחה בפועל. בערב כזה אין הגרלה רגילה */
-  function grandOn(db, s) { return s && db.grands.filter(function (g) { return g.status !== 'canceled' && (g.opened ? String(g.opened).slice(0, 10) : g.date) === s.date; })[0] || null; }
+  function grandOn(db, s) { return s && db.grands.filter(function (g) { return g.status !== 'canceled' && (g.opened_on || (g.opened ? String(g.opened).slice(0, 10) : g.date)) === s.date; })[0] || null; }
   function raffle(db, sessionId, skip) {
     if (skip == null) skip = int(setting(db, 'raffle_skip'));
     var out = {}, s = need(db, 'sessions', sessionId); if (grandOn(db, s)) return [];
@@ -421,7 +422,7 @@ var Core = (function () {
     r = childByCard(db, n); if (r.state === 'replaced') fail('כרטיס ' + n + ' הוחלף'); if (r.state === 'void') fail('כרטיס ' + n + ' מבוטל');
     if (r.state === 'free') {
       if (setting(db, 'auto_card') !== '1') fail('הכרטיס לא רשום');
-      r.child = put(db, c, 'children', { id: 'k_' + n, family_id: '', first: '', last: '', grade: '', card: String(n), opening: '0', joined: s.date, status: 'active', created: c.ts });
+      r.child = put(db, c, 'children', { id: 'k_' + n, family_id: '', first: '', last: '', sex: 'm', grade: '', card: String(n), opening: '0', joined: s.date, status: 'active', created: c.ts });
       put(db, c, 'cards', { id: String(n), child_id: 'k_' + n, status: 'active', issued: c.day, replaced_by: '' }); created = true;
     }
     var m = A['att.mark'].run(db, { session_id: s.id, child_id: r.child.id, method: d.method }, c) || {};
@@ -505,10 +506,11 @@ var Core = (function () {
     r = childByCard(db, n);
     if (keep) { if (r.child) merge(db, c, r.child, keep); else assignCard(db, c, keep, n); return { child_id: keep.id }; }
     if (r.child) k = r.child; else {
-      k = put(db, c, 'children', { id: 'k_' + n, card: String(n), opening: '0', joined: c.day, status: 'active', created: c.ts });
+      k = put(db, c, 'children', { id: 'k_' + n, sex: 'm', card: String(n), opening: '0', joined: c.day, status: 'active', created: c.ts });
       put(db, c, 'cards', { id: String(n), child_id: k.id, status: 'active', issued: c.day, replaced_by: '' });
     }
-    put(db, c, 'children', { id: k.id, family_id: fam.id, first: first, last: clean(d.last, 40) || fam.name }); /* מההורה נשמר רק השם */
+    put(db, c, 'children', { id: k.id, family_id: fam.id, first: first, last: clean(d.last, 40) || fam.name });
+    /* מההורה נשמרים השם, ורק אם בחר לכתוב: כיתה ובן או בת */ var u = {}; if (grade(db, d.grade)) Object.assign(u, gradeSet(db, k, d.grade, c.day)); if (sexOf(d.sex)) u.sex = sexOf(d.sex); if (Object.keys(u).length) { u.id = k.id; put(db, c, 'children', u); }
     var out = { child_id: k.id }; if (c.role === 'public') out.token = fam.token; return out;
   });
   /* כניסה ממכשיר נוסף: מספר, קוד מהספח, והטלפון שנרשם. שלושתם ביחד */
@@ -590,7 +592,7 @@ var Core = (function () {
     if (!first) fail('חסר שם פרטי'); if (!last) fail('חסר שם משפחה');
     var id = 'c_' + c.id + (i ? '_' + i : '');
     if (get(db, 'children', id)) return get(db, 'children', id);
-    var k = put(db, c, 'children', { id: id, family_id: fam ? fam.id : '', first: first, last: last, sex: sexOf(d.sex), grade: grade(db, d.grade), grade_on: grade(db, d.grade) ? (isDate(d.grade_on) ? d.grade_on : c.day) : '',
+    var k = put(db, c, 'children', { id: id, family_id: fam ? fam.id : '', first: first, last: last, sex: d.sex === undefined ? 'm' : sexOf(d.sex), grade: grade(db, d.grade), grade_on: grade(db, d.grade) ? (isDate(d.grade_on) ? d.grade_on : c.day) : '',
       opening: String(Math.max(0, Math.min(9999, int(d.opening)))), old_in: int(d.opening) > 0 ? c.day : '', joined: isDate(d.joined) ? d.joined : c.day, status: 'active', created: c.ts });
     assignCard(db, c, k, d.card);
     return k;
@@ -716,7 +718,7 @@ var Core = (function () {
   });
   function progressRow(db, d, c) {
     var b = need(db, 'books', d.book_id), k = need(db, 'children', d.child_id);
-    if (c.role === 'family') { if (k.family_id !== c.familyId) fail('אין הרשאה'); if (setting(db, 'parent_progress') !== '1') fail('העדכון סגור כרגע'); if (b.status !== 'active') fail('הספר כבר הסתיים'); }
+    if (c.role === 'family') { if (k.family_id !== c.familyId) fail('אין הרשאה'); if (setting(db, 'parent_progress') !== '1') fail('העדכון סגור כרגע'); if (b.status !== 'active' && !plan(b)) fail('הספר כבר הסתיים'); }
     return { b: b, u: { id: b.id + '|' + k.id, book_id: b.id, child_id: k.id, by: c.by, ts: c.ts } };
   }
   /* נשלח מה השתנה ולא הרשימה כולה, כדי ששני הורים לא ידרסו זה את זה */
@@ -727,7 +729,7 @@ var Core = (function () {
   act('progress.set', ['admin', 'family'], function (db, d, c) {
     var r = progressRow(db, d, c), b = r.b, u = r.u;
     if (d.units !== undefined) u.units = String(Math.max(0, Math.min(int(b.units) || 999, int(d.units))));
-    if (d.override !== undefined && c.role === 'admin') u.override = ['yes', 'no'].indexOf(d.override) >= 0 ? d.override : '';
+    if (d.override !== undefined && c.role === 'admin') { u.override = ['yes', 'no'].indexOf(d.override) >= 0 ? d.override : ''; u.approved = u.override === 'yes' ? c.day : ''; }
     put(db, c, 'progress', u);
   });
 
@@ -752,7 +754,7 @@ var Core = (function () {
     if (db.grands.some(function (x) { return x.status === 'open'; })) fail('יש הגרלה גדולה אחרת שעוד פתוחה');
     l = grandNow(db); if (!l.length) fail('עוד אין ילד שמילא כרטיסייה מאז ההגרלה הקודמת');
     l.forEach(function (x) { put(db, c, 'grand_entries', { id: g.id + '|' + x.child.id, grand_id: g.id, child_id: x.child.id, tickets: String(x.tickets), ts: c.ts }); });
-    put(db, c, 'grands', { id: g.id, status: 'open', opened: c.ts });
+    put(db, c, 'grands', { id: g.id, status: 'open', opened: c.ts, opened_on: c.day });
   });
   act('grand.win', ADM, function (db, d, c) {
     var id = 'gw_' + c.id, g = need(db, 'grands', d.grand_id); if (get(db, 'grand_wins', id)) return; if (g.status !== 'open') fail('ההגרלה לא פתוחה');
@@ -894,11 +896,15 @@ var Core = (function () {
     r.books = db.books.map(function (b) {
       var rep = bookReport(db, b.id, st), row = rep.rows.filter(function (q) { return q.child.id === k.id; })[0];
       return row && { id: b.id, name: b.name, unit: b.unit, total: int(b.units), rule: b.rule, status: b.status, siyum: b.siyum, sessions: rep.sessions, attended: row.attended, pct: row.pct, units: row.units, finished: row.finished, gap: row.gap,
-        plan: rep.plan ? b.plan : '', first: b.first, left: row.left, done: row.mine ? pack(row.mine) : '', met: row.met ? pack(row.met) : '' };
+        plan: rep.plan ? b.plan : '', first: b.first, left: row.left, done: row.mine ? pack(row.mine) : '', met: row.met ? pack(row.met) : '', on: row.on || '' };
     }).filter(Boolean);
     return r;
   }
 
+  /* כל הספרים של ילד: כמה הושלמו, וכמה הלכות נלמדו בכולם. ספר בלי רשימת הלכות נספר רק כשאושר */
+  function shelf(books) {
+    var o = { done: 0, refs: 0 }; books.forEach(function (b) { var p = plan(b), m; if (p) { m = unpack(b.done); var t = unpack(b.met); for (var r in t) m[r] = 1; var n = p.refs.filter(function (x) { return m[x]; }).length; o.refs += n; if (b.finished || n === p.refs.length) o.done++; } else if (b.finished && b.status !== 'active') o.done++; }); return o;
+  }
   /* סיכום לכל המשפחה, מתוך מה שההורה כבר קיבל על כל ילד. ערב משותף נספר פעם אחת. בלי דירוג ובלי מי לא הגיע, ADR 0006 */
   function family(kids, every) {
     var by = {}, o = { nights: 0, together: 0, all: 0, given: 0, tickets: 0, wins: 0, owed: [], next: null };
@@ -936,7 +942,7 @@ var Core = (function () {
       v.db = empty(); v.db.settings = db.settings.filter(function (s) { return KEYS.concat(SECRETS).indexOf(s.key) < 0; });
       v.db.children = db.children.filter(function (k) { return k.status !== 'erased' && k.status !== 'merged'; }).map(function (k) { var r = pick(k, TABLES.children); r.family_id = r.grade = r.grade_on = r.sex = ''; return r; });
       ['cards', 'books', 'sessions', 'attendance', 'draws', 'pizzas'].forEach(function (t2) { v.db[t2] = db[t2]; });
-      v.db.grands = db.grands.map(function (g, i) { return { id: String(i), date: g.date, prizes: '', status: g.status, opened: g.opened, closed: '', by: '' }; }); /* רק מתי, כדי שלא יוצע לו להגריל */
+      v.db.grands = db.grands.map(function (g, i) { return { id: String(i), date: g.date, prizes: '', status: g.status, opened: g.opened, closed: '', by: '', opened_on: g.opened_on }; }); /* רק מתי, כדי שלא יוצע לו להגריל */
       return v;
     }
     st = stats(db);
@@ -1012,6 +1018,6 @@ var Core = (function () {
 
   return { TABLES: TABLES, DEFAULTS: DEFAULTS, ABOUT: ABOUT, KEYS: KEYS, empty: empty, get: get, put: put, setting: setting, run: run, handle: handle, auth: auth, view: view, stats: stats, bookReport: bookReport,
     plan: plan, span: span, spanItems: spanItems, spanLabel: spanLabel, chunk: chunk, pack: pack, unpack: unpack, nextStudy: nextStudy, books: cat, heb: heb,
-    present: present, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, grandOn: grandOn, nextGrand: nextGrand, childByCard: childByCard, family: family, road: road, levels: levels, values: values, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, splitName: splitName, find: find, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
+    present: present, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, grandOn: grandOn, nextGrand: nextGrand, childByCard: childByCard, family: family, road: road, levels: levels, values: values, shelf: shelf, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, splitName: splitName, find: find, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

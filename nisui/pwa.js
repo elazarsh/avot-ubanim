@@ -11,15 +11,16 @@ const Pwa = {
 };
 /* גרסה חדשה מגיעה לבד: עובד הרקע מוריד אותה, והדף נטען מחדש ברגע שקט. לא באמצע הקלדה, סריקה, הגרלה, חלון פתוח או שמירה */
 Object.assign(Pwa, {
-  quiet: 15000, tap: Date.now(), fresh: false, looked: Date.now(),
+  quiet: TRIAL ? 4000 : 15000, tap: Date.now(), fresh: false, looked: Date.now(),
   swap() {
-    if (!this.fresh || App.sheets.length || Scan.on || Raffle.on || Print.on || App.out.length || App.claim || busy || Object.keys(App.mk || {}).length || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
+    if (!this.fresh || App.sheets.length || Scan.on || StubCam.on || Raffle.on || Print.on || App.out.length || App.claim || busy || Object.keys(App.mk || {}).length || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
     if (document.hidden || Date.now() - this.tap >= this.quiet) { this.fresh = false; location.reload(); }
   },
   /* אפליקציה מותקנת יכולה להישאר פתוחה ימים. בכל חזרה אליה בודקים אם יש גרסה, לכל היותר פעם בעשר דקות */
   async look() { if (Date.now() - this.looked < 6e5) return; this.looked = Date.now(); try { await (await navigator.serviceWorker.getRegistration())?.update(); } catch { } }
 });
-if ('serviceWorker' in navigator && !DEMO && !HOSTED && !TRIAL) {
+if ('serviceWorker' in navigator && !DEMO && !HOSTED) {
+  /* בניסוי עובד הרקע שואל אם הדף יודע להתחלף לבד, כדי לא לרענן באמצע סריקה */ navigator.serviceWorker.addEventListener('message', e => { if (e.data === 'new') { Pwa.fresh = true; e.ports[0]?.postMessage(1); } });
   const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) Pwa.fresh = true; });
   document.addEventListener('visibilitychange', () => { document.hidden ? Pwa.swap() : Pwa.look(); }); ['pointerdown', 'keydown'].forEach(e => document.addEventListener(e, () => { Pwa.tap = Date.now(); }, true)); setInterval(() => Pwa.swap(), 3000);
 }
