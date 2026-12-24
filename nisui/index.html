@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>אבות ובנים</title>
+<meta name="claude:search" content="Hebrew right-to-left app for a weekly father-and-son learning program. Staff mark attendance by scanning numbered cards, run a raffle, track a reward every ten visits, print cards and see reports; families see a digital punch card. Cobalt blue with red stamps and yellow. Attendance tracker, punch card, loyalty card.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2446e8">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="icon.svg">
+</head>
+<body>
+<button id="trial" data-a="trial">ניסוי, נתונים בדויים. לכלים לוחצים כאן</button>
+<div id="app"><div class="band"><h1>אבות ובנים</h1></div></div>
+<div id="toast" aria-live="polite"></div>
+<script src="config.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script src="vendor/zxing.js"></script>
+<script src="books.js"></script>
+<script src="core.js"></script>
+<script src="ui.js"></script>
+<script src="main.js"></script>
+<script src="pwa.js"></script>
+<script src="scan.js"></script>
+<script src="print.js"></script>
+<script src="admin.js"></script>
+<script src="family.js"></script>
+<script src="study.js"></script>
+<script src="trial.js"></script>
+<script>if (DEMO) demoBar(); boot(); if (!DEMO && !HOSTED && 'serviceWorker' in navigator) navigator.serviceWorker.register(ROOT + 'sw.js', { scope: ROOT || './' }).catch(() => {});</script>
+</body>
+</html>
