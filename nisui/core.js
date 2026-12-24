@@ -5,7 +5,7 @@ var Core = (function () {
   'use strict';
 
   var TABLES = {
-    settings: ['key', 'value'],
+    settings: ['key', 'value', 'about'],
     families: ['id', 'name', 'parent1', 'phone1', 'parent2', 'phone2', 'token', 'status', 'consent', 'note', 'created', 'email'],
     children: ['id', 'family_id', 'first', 'last', 'grade', 'card', 'opening', 'joined', 'status', 'food_note', 'note', 'created', 'merged_into', 'old_in', 'sex', 'grade_on'],
     cards: ['id', 'child_id', 'status', 'issued', 'replaced_by'],
@@ -28,15 +28,59 @@ var Core = (function () {
     merges: ['id', 'a', 'b', 'data', 'status', 'ts', 'by'] /* a אוחד לתוך b. ‏data: מה השתנה, כדי שאפשר יהיה לבטל */
   };
 
+  /* מסרים על ערך הלימוד, אחד בשורה: כותרת | משפט | ציטוט (מקור). ניתנים לעריכה בהגדרות */
+  var VALUES = ['הזמן שלכם יחד | שעה בשבוע שהיא רק שלכם. מה שלומדים עם אבא נשאר לכל החיים. | ושננתם לבניך ודברת בם (דברים ו, ז)',
+    'ככה נראית התמדה | מי שבא עוד שבוע ועוד שבוע מגלה כמה רחוק הוא יכול להגיע. | עשה תורתך קבע (אבות א, טו)',
+    'לומדים בחבורה | לידכם יושבים חברים שלומדים בדיוק את אותן הלכות. כשאחד מתחזק, כולם מתחזקים. | קנה לך חבר (אבות א, ו)',
+    'עומדים ביעד | ספר שלם נראה גדול, ובכל שבוע הוא נעשה קטן יותר. כך מגיעים לכל יעד. | ילכו מחיל אל חיל (תהלים פד, ח)',
+    'לא מוותרים | לא חייבים לסיים היום. צריך רק להמשיך. | לא עליך המלאכה לגמור, ולא אתה בן חורין ליבטל ממנה (אבות ב, טז)',
+    'התורה נעשית שלכם | כל הלכה שלמדתם היא עוד דבר שאתם יודעים, ויכולים ללמד בשולחן השבת. | תורה צוה לנו משה, מורשה קהלת יעקב (דברים לג, ד)'].join('\n');
   var LEVELS = 'צעד ראשון,קביעת עיתים,התמדה,שקידה,אהבת תורה,כתר תורה';
   var DEFAULTS = {
     program: 'אבות ובנים', every: '10', reward: 'פיצה', winners: '4', grand_winners: '4', raffle_skip: '0',
     when: '', announcement: '', manager: '', manager_phone: '', pay_link: '', pay_name: 'פייבוקס',
     donate_text: '', goal: '0', show_goal: '0', grades: 'גן,א,ב,ג,ד,ה,ו,ז,ח', parent_progress: '1', join_open: '1', auto_card: '1', paper: '0', printed: '0', pre_from: '501', topics: 'תזכורת לפני המפגש,אירועים מיוחדים,פרסים והגרלות', push_pub: '',
-    siyum_text: 'בסיום הספר כל היישוב חוגג יחד באירוע סיום גדול', levels: LEVELS
+    siyum_text: '', levels: LEVELS, iluy: '', values: VALUES
+  };
+  /* הסבר לכל שורה בלשונית ההגדרות. נכתב לגיליון בכל עדכון גרסה */
+  var APP = 'אפשר לשנות באפליקציה: עוד, הגדרות. ', OFF = 'לא בשימוש כרגע. שמור לתרומות, שעוד לא נפתחו להורים.', ABOUT = {
+    program: APP + 'שם התוכנית. מופיע בכותרות, בכרטיסים ובהדפסות.',
+    when: APP + 'מתי ואיפה נפגשים. מופיע אצל ההורים, בשלט ובדף הבית.',
+    manager: APP + 'שם האחראי. מופיע אצל ההורים כמי שרואה את המידע ומאשר סיום.',
+    manager_phone: APP + 'טלפון האחראי. ממנו נבנה הקישור ״כותבים לאחראי״ בווטסאפ. ריק: אין קישור.',
+    every: APP + 'כל כמה מפגשים מקבלים פרס. שינוי מחשב מחדש את הזכאות של כולם.',
+    reward: APP + 'מה מקבלים, למשל פיצה.',
+    winners: APP + 'כמה זוכים בהגרלה של כל ערב.',
+    grand_winners: APP + 'כמה זוכים בהגרלה הגדולה.',
+    raffle_skip: APP + 'כמה שבועות מי שזכה לא משתתף בהגרלת הערב. 0: משתתף גם בשבוע הבא.',
+    siyum_text: APP + 'מה קורה באירוע הסיום, אם יש. ריק: לא מוזכר אירוע. את התאריך קובעים בספר עצמו.',
+    iluy: APP + 'למי מוקדש הלימוד, למשל: פלוני בן פלוני. מופיע אצל הילדים כ״הלימוד לעילוי נשמת״. ריק: לא מופיע.',
+    values: APP + 'המסרים שמתחלפים אצל הילדים. שורה לכל מסר: כותרת | משפט | ציטוט (מקור).',
+    levels: APP + 'שש הדרגות של הילד, מהנמוכה לגבוהה, מופרדות בפסיק.',
+    grades: APP + 'רשימת הכיתות, מופרדות בפסיק. הכיתה של כל ילד עולה לבד ב-1 בספטמבר.',
+    topics: APP + 'נושאי ההודעות שהורה יכול לבחור לקבל עליהם התראה, מופרדים בפסיק.',
+    paper: APP + 'תקופת המעבר מהכרטיסיות הישנות. 1: קולטים חתימות מהנייר. 0: נספרות רק סריקות.',
+    join_open: APP + 'הרשמה מראש של הורים בלי כרטיס. 1: פתוחה. 0: סגורה.',
+    parent_progress: APP + 'הורים מסמנים מה למדו בבית. 1: כן. 0: לא.',
+    auto_card: APP + 'כרטיס חדש מהערימה נרשם לבד בסריקה הראשונה. 1: כן. 0: מופיעה שגיאה.',
+    printed: APP + 'המספר האחרון שהודפס. מספר גבוה ממנו לא נרשם בסריקה. 0: בלי בדיקה. מתעדכן לבד בהדפסה.',
+    pre_from: APP + 'מאיזה מספר מתחילים כרטיסים של הרשמה מראש, כדי לא להתנגש עם הערימה המודפסת.',
+    announcement: 'לא בשימוש. במקומה יש ״הודעות להורים״.',
+    pay_link: OFF,
+    pay_name: OFF,
+    donate_text: OFF,
+    goal: OFF,
+    show_goal: OFF,
+    key_admin: 'לא לשנות ולא לשתף. הסיסמה שבתוך קישור הניהול. מי שמחזיק בה רואה ומשנה הכול.',
+    key_helper: 'לא לשנות כאן. הסיסמה שבתוך קישור עוזר הסריקה. מחליפים באפליקציה: עוד, קישורים והרשאות.',
+    key_pizza: 'לא לשנות כאן. הסיסמה שבתוך קישור אחראי הפיצה. מחליפים באפליקציה: עוד, קישורים והרשאות.',
+    key_claim: 'לא לשנות. ממנו נוצרים הקודים שעל הספחים. שינוי יבטל את כל הספחים שכבר הודפסו.',
+    push_key: 'לא לשנות. מפתח סודי של ההתראות. שינוי יכבה את ההתראות אצל כל ההורים.',
+    push_pub: 'לא לשנות. החלק הגלוי של מפתח ההתראות.',
+    server_ok: 'לא לשנות. מספר הגרסה שאושרה לשרת.'
   };
   var PUBLIC = ['program', 'every', 'reward', 'when', 'announcement', 'manager', 'manager_phone', 'pay_link', 'pay_name',
-    'donate_text', 'grades', 'parent_progress', 'join_open', 'topics', 'push_pub', 'siyum_text', 'levels'];
+    'donate_text', 'grades', 'parent_progress', 'join_open', 'topics', 'push_pub', 'siyum_text', 'levels', 'iluy', 'values'];
   var KEYS = ['key_admin', 'key_helper', 'key_pizza'], SECRETS = ['key_claim', 'push_key']; /* הסודות: קוד הספחים וחתימת ההתראות */
 
   /* ---------- עזר ---------- */
@@ -789,11 +833,12 @@ var Core = (function () {
   act('settings.set', ADM, function (db, d, c) {
     Object.keys(d.values || {}).forEach(function (k) {
       if (!(k in DEFAULTS)) return;
-      var v = clean(d.values[k], 400);
+      var v = k === 'values' ? String(d.values[k] || '').split(/\r?\n/).map(function (l) { return clean(l, 300); }).filter(Boolean).slice(0, 20).join('\n') : clean(d.values[k], 400);
       if (k === 'pay_link' && v && !/^https:\/\/[^\s"'<>]+$/.test(v)) fail('קישור התשלום חייב להתחיל ב-https');
       if (k === 'every') v = String(Math.max(1, Math.min(100, int(v, 10))));
       if (k === 'winners' || k === 'grand_winners') v = String(Math.max(1, Math.min(20, int(v, 4))));
       if (k === 'manager_phone') v = phone(v);
+      if (k === 'pre_from') v = String(Math.max(2, Math.min(9000, int(v, 501))));
       if (k === 'printed') v = String(Math.max(0, Math.min(9999, int(v))));
       put(db, c, 'settings', { key: k, value: v });
     });
@@ -866,6 +911,14 @@ var Core = (function () {
     if (total && before !== undefined) [25, 50, 75, 90, 100].forEach(function (m) { if (done * 100 >= m * total && before * 100 < m * total) x = m; });
     return { pct: p, left: total - done, step: !done ? 0 : done >= total ? 6 : p < 25 ? 1 : p < 50 ? 2 : p < 75 ? 3 : p < 90 ? 4 : 5, crossed: x };
   }
+  function values(s) {
+    var l = String(s || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean); if (!l.length) l = VALUES.split('\n');
+    return l.map(function (x) { var p = x.split('|').map(function (y) { return y.trim(); }), m = /^(.*?)\s*\(([^()]+)\)$/.exec(p[2] || ''); return { t: p.length > 1 ? p[0] : '', x: p.length > 1 ? p[1] : p[0], q: m ? m[1] : p[2] || '', s: m ? m[2] : '' }; });
+  }
+  /* החבורה סביב הספר הפעיל: סכומים בלבד, ורק כשיש חבורה. בלי שמות ובלי השוואה, ADR 0006 */
+  function group(db, book, st) {
+    var ks = {}, o = { kids: 0, slips: 0, nights: 0 }; if (!book) return null; st.sessions.forEach(function (s) { if (s.book_id !== book.id) return; o.nights++; present(db, s.id).forEach(function (a) { ks[a.child_id] = 1; o.slips++; }); }); o.kids = Object.keys(ks).length; return o.kids < 5 ? null : o;
+  }
   function levels(s) { var d = LEVELS.split(','), l = String(s || '').split(','); return d.map(function (x, i) { return (l[i] || '').trim() || x; }); }
   function view(db, ctx) {
     var v = { role: ctx.role, settings: pub(db) }, st;
@@ -900,6 +953,7 @@ var Core = (function () {
     v.sessions = st.sessions.slice(-8).reverse().map(function (s) { var r = pick(s, ['id', 'date', 'topic', 'status']); r.count = present(db, s.id).length; return r; });
     var ng = nextGrand(db, String(ctx.now).slice(0, 10)); v.grand = ng ? { date: ng.date } : null;
     var ab = db.books.filter(function (b) { return b.status === 'active' && plan(b); })[0], os = db.sessions.filter(function (s) { return s.status === 'open' && ab && s.book_id === ab.id && s.from; })[0];
+    v.group = group(db, ab, st);
     v.next = ab ? os ? { book_id: ab.id, date: os.date, from: os.from, to: os.to, open: true } : nextStudy(db, ab, String(ctx.now).slice(0, 10)) : null;
     if (setting(db, 'show_goal') === '1' && int(setting(db, 'goal')) > 0) v.fund = { goal: int(setting(db, 'goal')), raised: funds(db).inn };
     return v;
@@ -952,8 +1006,8 @@ var Core = (function () {
     return T;
   }
 
-  return { TABLES: TABLES, DEFAULTS: DEFAULTS, KEYS: KEYS, empty: empty, get: get, put: put, setting: setting, run: run, handle: handle, auth: auth, view: view, stats: stats, bookReport: bookReport,
+  return { TABLES: TABLES, DEFAULTS: DEFAULTS, ABOUT: ABOUT, KEYS: KEYS, empty: empty, get: get, put: put, setting: setting, run: run, handle: handle, auth: auth, view: view, stats: stats, bookReport: bookReport,
     plan: plan, span: span, spanItems: spanItems, spanLabel: spanLabel, chunk: chunk, pack: pack, unpack: unpack, nextStudy: nextStudy, books: cat, heb: heb,
-    present: present, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, nextGrand: nextGrand, childByCard: childByCard, family: family, road: road, levels: levels, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, splitName: splitName, find: find, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
+    present: present, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, nextGrand: nextGrand, childByCard: childByCard, family: family, road: road, levels: levels, values: values, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, splitName: splitName, find: find, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

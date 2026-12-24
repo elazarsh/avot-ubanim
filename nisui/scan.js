@@ -23,12 +23,16 @@ const Scan = {
       setTimeout(loop, Math.max(0, 45 - (performance.now() - t)));
     }; loop();
   },
+  /* רק מה שבתוך הריבוע שעל המסך נשלח לזיהוי, ולכן ברקוד שמחוץ לו לא יכול להיקלט. הווידאו מוצג ב-cover, ומתרגמים את הריבוע לפיקסלים שלו */
+  area(v) {
+    const W = v.videoWidth, H = v.videoHeight, f = v.parentElement?.querySelector('.fr'); if (!f || !W || !H) return [0, 0, W, H]; const r = v.getBoundingClientRect(), q = f.getBoundingClientRect(), k = Math.max(r.width / W, r.height / H), x0 = r.left + (r.width - W * k) / 2, y0 = r.top + (r.height - H * k) / 2;
+    const x = Math.max(0, (q.left - x0) / k), y = Math.max(0, (q.top - y0) / k), w = Math.min(W, (q.right - x0) / k) - x, h = Math.min(H, (q.bottom - y0) / k) - y; return w > 0 && h > 0 ? [x, y, w, h].map(Math.round) : [0, 0, W, H];
+  },
   async engine() {
-    try { if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('qr_code')) { const d = new BarcodeDetector({ formats: ['qr_code'] }); this.kind = 'native'; return async v => (await d.detect(v)).map(x => x.rawValue); } } catch { }
+    const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }), cut = v => { const [x, y, w, h] = this.area(v), k = Math.min(1, 1440 / Math.max(w, h)); c.width = Math.round(w * k); c.height = Math.round(h * k); g.drawImage(v, x, y, w, h, 0, 0, c.width, c.height); return c; };
+    try { if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('qr_code')) { const d = new BarcodeDetector({ formats: ['qr_code'] }); this.kind = 'native'; return async v => (await d.detect(cut(v))).map(x => x.rawValue); } } catch { }
     this.kind = 'zxing'; ZXingWASM.prepareZXingModule({ overrides: { locateFile: f => f.endsWith('.wasm') ? ROOT + 'vendor/zxing_reader.wasm' : f } });
-    const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true });
-    return async v => { const k = Math.min(1, 1440 / Math.max(v.videoWidth, v.videoHeight)); c.width = v.videoWidth * k; c.height = v.videoHeight * k; g.drawImage(v, 0, 0, c.width, c.height);
-      return (await ZXingWASM.readBarcodes(g.getImageData(0, 0, c.width, c.height), { formats: ['QRCode'], maxNumberOfSymbols: 16, tryHarder: true, tryInvert: false, tryDownscale: true })).filter(r => r.isValid).map(r => r.text); };
+    return async v => { cut(v); return (await ZXingWASM.readBarcodes(g.getImageData(0, 0, c.width, c.height), { formats: ['QRCode'], maxNumberOfSymbols: 16, tryHarder: true, tryInvert: false, tryDownscale: true })).filter(r => r.isValid).map(r => r.text); };
   },
   code(txt) { const r = Core.readCode(txt), n = r.n, t = Date.now(); if (r.bad) return this.wrong(txt, r, t); this.good = t; const p = this.seen.get(n) || 0; this.seen.set(n, t); if (t - p < 4000) return; this.mark(n, 'scan'); },
   /* לכרטיס שהספח עוד מחובר אליו יש שני ברקודים, ולכן מזהירים רק כשלא נקרא כרטיס תקין באותו זמן */
