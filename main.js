@@ -80,7 +80,7 @@ document.addEventListener('focusout', () => setTimeout(() => { if (App.dirty) re
 const loadView = () => `<div class="band"><h1>אבות ובנים</h1></div><div class="main"><div class="empty">${App.net === 'off' ? HOSTED ? esc(App.neterr) + '. מנסה שוב מעצמו.' : 'אין קליטה כרגע. מנסה שוב מעצמו.' : 'טוען את הנתונים'}</div></div>`;
 const deadView = () => `<div class="band"><h1>${HOSTED ? 'אין גישה' : 'הקישור לא פעיל'}</h1></div><div class="main"><p>${esc(App.dead)}</p></div>`;
 const noKey = () => `<div class="band"><h1>ניהול אבות ובנים</h1></div><div class="main"><p>פותחים את קישור הניהול, או מדביקים אותו כאן פעם אחת.</p><form class="col" data-f="paste"><input name="u" id="pasteU" class="ltr" required aria-label="קישור ניהול" autocomplete="off"><button class="btn p big" type="submit">כניסה</button></form></div>`;
-FORM.paste = o => { const m = /k=([\w-]{12,})/.exec(o.u); if (!m) return toast('זה לא קישור ניהול', { err: 1 }); LS.set('key', m[1]); location.hash = '#k=' + m[1]; boot(); };
+FORM.paste = o => { const m = /(?:k=|^\s*(?=[0-9a-f]{32}\s*$))([\w-]{12,})/.exec(o.u); if (!m) return toast('זה לא קישור ניהול', { err: 1 }); LS.set('key', m[1]); location.hash = '#k=' + m[1]; boot(); };
 
 /* גיליונות תחתונים */
 const sheetInner = s => `<header><h2>${esc(typeof s.title === 'function' ? s.title() : s.title)}</h2><button class="x" data-a="closeSheet" aria-label="סגירה">${ic('x')}</button></header>${s.html()}`;
