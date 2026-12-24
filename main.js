@@ -106,10 +106,10 @@ function boot() {
   if (DEMO) { App.key = Demo.keys[App.demoRole]; }
   else if (HOSTED) App.key = 'hosted-admin';
   else { App.key = h === '#join' ? 'join' : m ? m[1] : LS.get('key') || (AP === 'nihul' ? '' : 'join'); if (m) LS.set('key', m[1]); }
-  App.by = LS.get('by') || ''; App.dead = ''; App.view = App.db = null; App.role = ''; App.out = DEMO ? [] : LS.get('out:' + slot()) || []; App.tab = 'home'; App.sub = ''; App.full = true; App.claim = c ? { card: c[1], code: c[2] } : null; App.ui.cs = ''; if (h === '#join') App.ui.reg = 1;
+  App.by = LS.get('by') || ''; App.dead = ''; App.view = App.db = null; App.mk = null; App.role = ''; App.out = DEMO ? [] : LS.get('out:' + slot()) || []; App.tab = 'home'; App.sub = ''; App.full = true; App.claim = c ? { card: c[1], code: c[2] } : null; App.ui.cs = ''; if (h === '#join') App.ui.reg = 1;
   if (!App.key) { $('#app').innerHTML = noKey(); return; }
   const v = !DEMO && LS.get('view:' + slot()); if (v) setView(v);
-  render(1); flush(true).then(() => { if (App.role === 'family' && !DEMO && !HOSTED) Pwa.keep(App.key); if (c && App.role && !isStaff()) FORM.cfind(App.claim); if (DEMO && App.role === 'public' && !App.claim && Demo.sample) { App.claim = Demo.sample(); render(1); } });
+  render(1); flush(true).then(() => { if (App.role === 'family' && !DEMO && !HOSTED) Pwa.keep(App.key); if (App.role === 'family') Study.send(); if (c && App.role && !isStaff()) FORM.cfind(App.claim); if (DEMO && App.role === 'public' && !App.claim && Demo.sample) { App.claim = Demo.sample(); render(1); } });
 }
 ACT.goJoin = () => { if (DEMO) ACT.demoRole({ v: 'join' }); else { location.hash = '#join'; } };
 if (!DEMO) addEventListener('hashchange', boot);

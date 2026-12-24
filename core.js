@@ -9,10 +9,10 @@ var Core = (function () {
     families: ['id', 'name', 'parent1', 'phone1', 'parent2', 'phone2', 'token', 'status', 'consent', 'note', 'created', 'email'],
     children: ['id', 'family_id', 'first', 'last', 'grade', 'card', 'opening', 'joined', 'status', 'food_note', 'note', 'created', 'merged_into'],
     cards: ['id', 'child_id', 'status', 'issued', 'replaced_by'],
-    books: ['id', 'name', 'unit', 'units', 'start', 'end', 'siyum', 'rule', 'threshold', 'status'],
-    sessions: ['id', 'date', 'book_id', 'topic', 'status', 'opened', 'closed', 'note'],
+    books: ['id', 'name', 'unit', 'units', 'start', 'end', 'siyum', 'rule', 'threshold', 'status', 'plan', 'first', 'pos', 'pace', 'day', 'next_date', 'next_from', 'next_to'],
+    sessions: ['id', 'date', 'book_id', 'topic', 'status', 'opened', 'closed', 'note', 'from', 'to'],
     attendance: ['id', 'session_id', 'child_id', 'ts', 'method', 'by', 'canceled'],
-    progress: ['id', 'book_id', 'child_id', 'units', 'override', 'by', 'ts'],
+    progress: ['id', 'book_id', 'child_id', 'units', 'override', 'by', 'ts', 'done'],
     draws: ['id', 'session_id', 'child_id', 'prize', 'ts', 'by', 'canceled'],
     pizzas: ['id', 'child_id', 'milestone', 'ts', 'by', 'canceled'],
     donations: ['id', 'family_id', 'name', 'amount', 'method', 'purpose', 'date', 'status', 'note', 'by', 'ts'],
@@ -91,7 +91,8 @@ var Core = (function () {
     if (!codeOk(db, q.card, q.code)) return { ok: false };
     var r = childByCard(db, int(q.card)); if (r.state === 'free') return { ok: true, stamps: 0 };
     if (r.state !== 'ok' || !r.child || r.child.family_id || ['active', 'inactive'].indexOf(r.child.status) < 0) return { ok: false };
-    return { ok: true, stamps: stats(db).by.get(r.child.id).total };
+    /* השם נמסר רק למי שיש לו את הקוד הסודי מהספח, כדי שההורה לא יקליד אותו שוב */
+    var o = { ok: true, stamps: stats(db).by.get(r.child.id).total }; if (r.child.first) { o.first = r.child.first; o.last = r.child.last; } return o;
   }
 
   /* ---------- גישה לנתונים ---------- */
@@ -168,21 +169,76 @@ var Core = (function () {
     return { every: every, sessions: ses, by: by };
   }
 
+  /* ---------- הספר לפי סדר ההלכות. הלכה נכתבת 20:9, פרק ואז הלכה ---------- */
+  function cat() { return typeof Books !== 'undefined' ? Books : typeof require === 'function' ? require('./books.js') : {}; }
+  function heb(n) { return n === 15 ? 'טו' : n === 16 ? 'טז' : ['', 'י', 'כ', 'ל'][Math.floor(n / 10)] + ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט'][n % 10]; }
+  var plans = {};
+  function plan(b) {
+    var k = b && Object.prototype.hasOwnProperty.call(cat(), b.plan || '') && cat()[b.plan]; if (!k) return null;
+    var first = int(b.first) || k.first, key = b.plan + '|' + first; if (plans[key]) return plans[key];
+    var p = { id: b.plan, name: k.name, credit: k.credit, site: k.site, first: first, refs: [], at: {}, ch: [] };
+    Object.keys(k.chapters).map(Number).sort(function (x, y) { return x - y; }).filter(function (n) { return n >= first; }).forEach(function (n) {
+      p.ch.push({ n: n, name: k.chapters[n][0], items: k.chapters[n][1].split('|').map(function (t, i) { var r = n + ':' + (i + 1); p.at[r] = p.refs.length; p.refs.push(r); return { ref: r, n: i + 1, title: t, url: k.base + pad(n, 2) + '-' + pad(i + 1, 2) + '/' }; }) });
+    });
+    return plans[key] = p;
+  }
+  function span(p, from, to) { var a = p ? p.at[from] : undefined, z = p ? p.at[to] : undefined; return a === undefined || z === undefined || z < a ? [] : p.refs.slice(a, z + 1); }
+  function spanItems(p, from, to) { return span(p, from, to).map(function (r) { var x = r.split(':'); return p.ch[x[0] - p.ch[0].n].items[x[1] - 1]; }); }
+  function spanLabel(from, to) {
+    var a = String(from || '').split(':').map(Number), z = String(to || '').split(':').map(Number); if (!a[1] || !z[1]) return '';
+    if (a[0] !== z[0]) return 'פרק ' + heb(a[0]) + ' הלכה ' + heb(a[1]) + ' עד פרק ' + heb(z[0]) + ' הלכה ' + heb(z[1]);
+    return 'פרק ' + heb(a[0]) + (a[1] === z[1] ? ', הלכה ' + heb(a[1]) : ', הלכות ' + heb(a[1]) + '-' + heb(z[1]));
+  }
+  /* הסוף המוצע: לפי הקצב, ברצף, גם כשעוברים לפרק הבא */
+  function chunk(b, from) { var p = plan(b); return p.refs[Math.min(p.refs.length, p.at[from] + Math.max(1, int(b.pace, 4))) - 1]; }
+  function unpack(s) { var o = {}; String(s || '').split(',').forEach(function (x) { var m = /^(\d{1,2}):(\d{1,2})(?:-(\d{1,2}))?$/.exec(x); if (m) for (var i = +m[2]; i <= +(m[3] || m[2]); i++) o[m[1] + ':' + i] = 1; }); return o; }
+  function pack(o) {
+    var by = {}; Object.keys(o).forEach(function (r) { if (!o[r]) return; var x = r.split(':'); (by[x[0]] = by[x[0]] || []).push(+x[1]); });
+    return Object.keys(by).map(Number).sort(function (x, y) { return x - y; }).map(function (c) {
+      var l = by[c].sort(function (x, y) { return x - y; }), out = [], a = l[0], z = a;
+      for (var i = 1; i <= l.length; i++) { if (l[i] === z + 1) { z = l[i]; continue; } out.push(c + ':' + a + (z > a ? '-' + z : '')); a = z = l[i]; }
+      return out.join(',');
+    }).join(',');
+  }
+  /* הלימוד הבא: ממשיך מהמפגש האחרון, ביום הקבוע. מה שהמנהל קבע מראש גובר, עד שהמועד עובר */
+  function nextStudy(db, b, day) {
+    var p = plan(b); if (!p) return null;
+    var ses = db.sessions.filter(function (s) { return s.book_id === b.id && s.status !== 'canceled'; }).sort(function (x, y) { return x.date < y.date ? -1 : x.date > y.date ? 1 : x.opened < y.opened ? -1 : 1; });
+    var with_ = ses.filter(function (s) { return p.at[s.to] !== undefined; }), last = with_[with_.length - 1], i = last ? p.at[last.to] + 1 : p.at[b.pos] || 0; if (i >= p.refs.length) return null;
+    var d = new Date(day + 'T12:00:00Z'), latest = ses.length ? ses[ses.length - 1].date : ''; if (latest >= day) { d = new Date(latest + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); }
+    while (d.getUTCDay() !== int(b.day, 3)) d.setUTCDate(d.getUTCDate() + 1);
+    var r = { book_id: b.id, date: d.toISOString().slice(0, 10), from: p.refs[i], to: chunk(b, p.refs[i]), set: false };
+    if (b.next_date && b.next_date >= day) { r.date = b.next_date; r.set = true; if (span(p, b.next_from, b.next_to).length) { r.from = b.next_from; r.to = b.next_to; } }
+    return r;
+  }
+  function askedSpan(b, d) {
+    if (!d.from && !d.to) return { from: '', to: '' };
+    var p = plan(b) || fail('לספר הזה אין רשימת הלכות'), to = d.to || d.from; if (!span(p, d.from, to).length) fail('ההלכות שנבחרו לא מתאימות לספר');
+    return { from: d.from, to: to };
+  }
+
   function bookReport(db, bookId, st) {
     var b = need(db, 'books', bookId); st = st || stats(db);
     var ses = st.sessions.filter(function (s) { return s.book_id === b.id; }), prog = new Map();
     db.progress.forEach(function (p) { if (p.book_id === b.id) prog.set(p.child_id, p); });
+    var p_ = plan(b), spans = p_ ? ses.map(function (s) { return { id: s.id, refs: span(p_, s.from, s.to) }; }) : [];
     var th = int(b.threshold, 75), need_ = Math.ceil(ses.length * th / 100);
     var rows = db.children.map(function (k) {
       var x = st.by.get(k.id), n = ses.filter(function (s) { return x.here.has(s.id); }).length, p = prog.get(k.id) || {};
+      if (p_) {
+        /* מה שנלמד = הלכות של מפגשים שהגיע אליהם, ומה שהמשפחה סימנה. סיום רק באישור המנהל */
+        var met = {}, mine = {}, tot = 0, raw = unpack(p.done); spans.forEach(function (s) { if (x.here.has(s.id)) s.refs.forEach(function (r) { met[r] = 1; }); }); for (var r0 in raw) if (p_.at[r0] !== undefined) mine[r0] = 1;
+        p_.refs.forEach(function (r) { if (met[r] || mine[r]) tot++; }); var ln = p_.refs.length - tot;
+        return { child: k, attended: n, pct: ses.length ? Math.round(100 * n / ses.length) : 0, units: tot, done: tot, left: ln, ready: ln === 0, met: met, mine: mine, finished: p.override === 'yes', how: p.override === 'yes' ? 'אישור מנהל' : '', override: p.override === 'yes' ? 'yes' : '', gap: ln };
+      }
       var pct = ses.length ? Math.round(100 * n / ses.length) : 0, u = int(p.units), auto, how;
       if (b.rule === 'units') { auto = int(b.units) > 0 && u >= int(b.units); how = 'לימוד'; } else { auto = ses.length > 0 && n >= need_; how = 'נוכחות'; }
       var fin = p.override === 'yes' ? true : p.override === 'no' ? false : auto;
       return { child: k, attended: n, pct: pct, units: u, finished: fin, how: p.override ? 'ידני' : how, override: p.override || '',
         gap: fin ? 0 : b.rule === 'units' ? Math.max(0, int(b.units) - u) : Math.max(0, need_ - n) };
     }).filter(function (r) { return r.child.status === 'active' || (r.child.status === 'inactive' && r.attended > 0); });
-    rows.sort(function (a, z) { return (z.finished - a.finished) || (z.pct - a.pct) || (z.units - a.units) || kidName(a.child).localeCompare(kidName(z.child), 'he'); });
-    return { book: b, sessions: ses.length, needed: need_, rows: rows, finished: rows.filter(function (r) { return r.finished; }).length };
+    rows.sort(function (a, z) { return (z.finished - a.finished) || (p_ ? z.done - a.done : 0) || (z.pct - a.pct) || (z.units - a.units) || kidName(a.child).localeCompare(kidName(z.child), 'he'); });
+    return { book: b, plan: p_, ready: rows.filter(function (r) { return r.ready; }).length, sessions: ses.length, needed: need_, rows: rows, finished: rows.filter(function (r) { return r.finished; }).length };
   }
 
   function present(db, sessionId) {
@@ -224,8 +280,9 @@ var Core = (function () {
     if (get(db, 'sessions', id)) return { id: id };
     var same = db.sessions.filter(function (s) { return s.status === 'open'; })[0];
     if (same) { if (same.date === day) return { id: same.id }; fail('יש ערב פתוח מתאריך ' + same.date + '. סוגרים אותו קודם'); }
-    if (d.book_id) need(db, 'books', d.book_id);
-    put(db, c, 'sessions', { id: id, date: day, book_id: d.book_id || '', topic: clean(d.topic), status: 'open', opened: c.ts });
+    var b = d.book_id ? need(db, 'books', d.book_id) : null, sp = askedSpan(b, d);
+    put(db, c, 'sessions', { id: id, date: day, book_id: d.book_id || '', topic: clean(d.topic) || spanLabel(sp.from, sp.to), status: 'open', opened: c.ts, from: sp.from, to: sp.to });
+    if (b && b.next_date) put(db, c, 'books', { id: b.id, next_date: '', next_from: '', next_to: '' });
     return { id: id };
   });
   act('session.update', ADM, function (db, d, c) {
@@ -234,6 +291,10 @@ var Core = (function () {
     if (d.topic !== undefined) u.topic = clean(d.topic);
     if (d.note !== undefined) u.note = clean(d.note, 300);
     if (d.book_id !== undefined) { if (d.book_id) need(db, 'books', d.book_id); u.book_id = d.book_id; }
+    if (d.from !== undefined || (u.book_id !== undefined && u.book_id !== s.book_id && s.from)) {
+      var sp = askedSpan(get(db, 'books', u.book_id !== undefined ? u.book_id : s.book_id), d.from !== undefined ? d : {}), topic = u.topic !== undefined ? u.topic : s.topic;
+      u.from = sp.from; u.to = sp.to; if (!topic || topic === spanLabel(s.from, s.to)) u.topic = spanLabel(sp.from, sp.to);
+    }
     if (d.status !== undefined) {
       if (['open', 'closed', 'canceled'].indexOf(d.status) < 0) fail('מצב לא מוכר');
       if (d.status === 'open' && db.sessions.some(function (x) { return x.status === 'open' && x.id !== s.id; })) fail('יש כבר ערב פתוח אחר');
@@ -277,9 +338,9 @@ var Core = (function () {
       put(db, c, 'attendance', { id: a.id, canceled: c.ts });
     });
     db.draws.filter(function (x) { return x.child_id === from.id; }).forEach(function (x) { put(db, c, 'draws', { id: x.id, child_id: to.id }); });
-    db.progress.filter(function (x) { return x.child_id === from.id && (int(x.units) || x.override); }).forEach(function (x) {
+    db.progress.filter(function (x) { return x.child_id === from.id && (int(x.units) || x.override || x.done); }).forEach(function (x) {
       var id = x.book_id + '|' + to.id, ex = get(db, 'progress', id) || {};
-      put(db, c, 'progress', { id: id, book_id: x.book_id, child_id: to.id, units: String(Math.max(int(x.units), int(ex.units))), override: ex.override || x.override, by: x.by, ts: x.ts }); put(db, c, 'progress', { id: x.id, units: '0', override: '' });
+      put(db, c, 'progress', { id: id, book_id: x.book_id, child_id: to.id, units: String(Math.max(int(x.units), int(ex.units))), override: ex.override || x.override, by: x.by, ts: x.ts, done: pack(Object.assign(unpack(x.done), unpack(ex.done))) }); put(db, c, 'progress', { id: x.id, units: '0', override: '', done: '' });
     });
     db.grand_wins.filter(function (x) { return x.child_id === from.id; }).forEach(function (x) { put(db, c, 'grand_wins', { id: x.id, child_id: to.id }); });
     db.grand_entries.filter(function (x) { return x.child_id === from.id && int(x.tickets); }).forEach(function (x) {
@@ -476,17 +537,33 @@ var Core = (function () {
   });
 
   act('book.save', ADM, function (db, d, c) {
-    var id = d.id || 'b_' + c.id, name = clean(d.name) || fail('חסר שם ספר');
-    if (d.id) need(db, 'books', d.id);
+    var ex = d.id ? need(db, 'books', d.id) : {}, was = function (k) { return d[k] !== undefined ? d[k] : ex[k]; };
+    var x = { plan: was('plan') || '', first: String(int(was('first')) || ''), pos: was('pos') || '', pace: '', day: '' }, p = plan(x); if (!p) x = { plan: '', first: '', pos: '', pace: '', day: '' };
+    else { if (x.pos && p.at[x.pos] === undefined) fail('ההלכה שממנה מתחילים לא נמצאת בכרך'); x.pace = String(Math.max(1, Math.min(20, int(was('pace'), 4)))); x.day = String(Math.max(0, Math.min(6, int(was('day'), 3)))); }
+    var id = d.id || 'b_' + c.id, name = clean(d.name) || (p && p.name) || fail('חסר שם ספר');
     var status = d.status === 'done' ? 'done' : 'active';
-    put(db, c, 'books', { id: id, name: name, unit: clean(d.unit, 20) || 'פרקים', units: String(Math.max(0, int(d.units))), start: isDate(d.start) ? d.start : c.day, end: isDate(d.end) ? d.end : '',
-      siyum: isDate(d.siyum) ? d.siyum : '', rule: d.rule === 'units' ? 'units' : 'attendance', threshold: String(Math.min(100, Math.max(1, int(d.threshold, 75)))), status: status });
+    put(db, c, 'books', { id: id, name: name, plan: x.plan, first: x.first, pos: x.pos, pace: x.pace, day: x.day, unit: p ? 'הלכות' : clean(d.unit, 20) || 'פרקים', units: String(p ? p.refs.length : Math.max(0, int(d.units))), start: isDate(d.start) ? d.start : c.day, end: isDate(d.end) ? d.end : '',
+      siyum: isDate(d.siyum) ? d.siyum : '', rule: p ? 'plan' : d.rule === 'units' ? 'units' : 'attendance', threshold: String(Math.min(100, Math.max(1, int(d.threshold, 75)))), status: status });
     if (status === 'active') db.books.forEach(function (b) { if (b.id !== id && b.status === 'active') put(db, c, 'books', { id: b.id, status: 'done' }); });
     return { id: id };
   });
-  act('progress.set', ['admin', 'family'], function (db, d, c) {
-    var b = need(db, 'books', d.book_id), k = need(db, 'children', d.child_id), id = b.id + '|' + k.id, u = { id: id, book_id: b.id, child_id: k.id, by: c.by, ts: c.ts };
+  /* הלימוד הבא, כשיש שינוי. בלי תאריך חוזרים להצעה הרגילה */
+  act('study.next', ADM, function (db, d, c) {
+    var b = need(db, 'books', d.book_id), sp = askedSpan(b, d.date ? d : {}); if (!plan(b)) fail('לספר הזה אין רשימת הלכות');
+    put(db, c, 'books', { id: b.id, next_date: d.date ? date(d.date) : '', next_from: sp.from, next_to: sp.to });
+  });
+  function progressRow(db, d, c) {
+    var b = need(db, 'books', d.book_id), k = need(db, 'children', d.child_id);
     if (c.role === 'family') { if (k.family_id !== c.familyId) fail('אין הרשאה'); if (setting(db, 'parent_progress') !== '1') fail('העדכון סגור כרגע'); if (b.status !== 'active') fail('הספר כבר הסתיים'); }
+    return { b: b, u: { id: b.id + '|' + k.id, book_id: b.id, child_id: k.id, by: c.by, ts: c.ts } };
+  }
+  /* נשלח מה השתנה ולא הרשימה כולה, כדי ששני הורים לא ידרסו זה את זה */
+  act('study.mark', ['admin', 'family'], function (db, d, c) {
+    var r = progressRow(db, d, c), p = plan(r.b) || fail('לספר הזה אין רשימת הלכות'), o = unpack((get(db, 'progress', r.u.id) || {}).done), set = function (l, v) { (Array.isArray(l) ? l : []).slice(0, 999).forEach(function (x) { if (p.at[x] !== undefined) { if (v) o[x] = 1; else delete o[x]; } }); };
+    set(d.on, 1); set(d.off, 0); r.u.done = pack(o); put(db, c, 'progress', r.u);
+  });
+  act('progress.set', ['admin', 'family'], function (db, d, c) {
+    var r = progressRow(db, d, c), b = r.b, u = r.u;
     if (d.units !== undefined) u.units = String(Math.max(0, Math.min(int(b.units) || 999, int(d.units))));
     if (d.override !== undefined && c.role === 'admin') u.override = ['yes', 'no'].indexOf(d.override) >= 0 ? d.override : '';
     put(db, c, 'progress', u);
@@ -651,7 +728,8 @@ var Core = (function () {
     r.pizzas = db.pizzas.filter(function (p) { return p.child_id === k.id && live(p); }).map(function (p) { return { milestone: p.milestone, ts: p.ts }; });
     r.books = db.books.map(function (b) {
       var rep = bookReport(db, b.id, st), row = rep.rows.filter(function (q) { return q.child.id === k.id; })[0];
-      return row && { id: b.id, name: b.name, unit: b.unit, total: int(b.units), rule: b.rule, status: b.status, siyum: b.siyum, sessions: rep.sessions, attended: row.attended, pct: row.pct, units: row.units, finished: row.finished, gap: row.gap };
+      return row && { id: b.id, name: b.name, unit: b.unit, total: int(b.units), rule: b.rule, status: b.status, siyum: b.siyum, sessions: rep.sessions, attended: row.attended, pct: row.pct, units: row.units, finished: row.finished, gap: row.gap,
+        plan: rep.plan ? b.plan : '', first: b.first, left: row.left, done: row.mine ? pack(row.mine) : '', met: row.met ? pack(row.met) : '' };
     }).filter(Boolean);
     return r;
   }
@@ -688,6 +766,8 @@ var Core = (function () {
     v.requests = db.requests.filter(function (x) { return x.family_id === f.id; }).slice(-10).map(function (x) { return pick(x, ['id', 'type', 'child_id', 'payload', 'status', 'ts']); });
     v.sessions = st.sessions.slice(-8).reverse().map(function (s) { var r = pick(s, ['id', 'date', 'topic', 'status']); r.count = present(db, s.id).length; return r; });
     var ng = nextGrand(db, String(ctx.now).slice(0, 10)); v.grand = ng ? { date: ng.date } : null;
+    var ab = db.books.filter(function (b) { return b.status === 'active' && plan(b); })[0], os = db.sessions.filter(function (s) { return s.status === 'open' && ab && s.book_id === ab.id && s.from; })[0];
+    v.next = ab ? os ? { book_id: ab.id, date: os.date, from: os.from, to: os.to, open: true } : nextStudy(db, ab, String(ctx.now).slice(0, 10)) : null;
     if (setting(db, 'show_goal') === '1' && int(setting(db, 'goal')) > 0) v.fund = { goal: int(setting(db, 'goal')), raised: funds(db).inn };
     return v;
   }
@@ -738,6 +818,7 @@ var Core = (function () {
   }
 
   return { TABLES: TABLES, DEFAULTS: DEFAULTS, KEYS: KEYS, empty: empty, get: get, put: put, setting: setting, run: run, handle: handle, auth: auth, view: view, stats: stats, bookReport: bookReport,
+    plan: plan, span: span, spanItems: spanItems, spanLabel: spanLabel, chunk: chunk, pack: pack, unpack: unpack, nextStudy: nextStudy, books: cat, heb: heb,
     present: present, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, nextGrand: nextGrand, childByCard: childByCard, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, live: live, int: int, phone: phone, clean: clean };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
