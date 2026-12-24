@@ -2,7 +2,7 @@
 'use strict';
 const Trial = (() => {
   /* מאגר מגרסת ניסוי קודמת מתחיל מחדש, כולל התאריך ומה שחיכה לשמירה */
-  const SEED = '3'; try { if (localStorage.getItem('nisui:db') && localStorage.getItem('nisui:seed') !== SEED) Object.keys(localStorage).filter(k => k.startsWith('nisui:')).forEach(k => localStorage.removeItem(k)); localStorage.setItem('nisui:seed', SEED); } catch { }
+  const SEED = '4'; try { if (localStorage.getItem('nisui:db') && localStorage.getItem('nisui:seed') !== SEED) Object.keys(localStorage).filter(k => k.startsWith('nisui:')).forEach(k => localStorage.removeItem(k)); localStorage.setItem('nisui:seed', SEED); } catch { }
   const RD = Date, DAYS = 'nisui:days', DB = 'nisui:db', days = () => +localStorage.getItem(DAYS) || 0;
   /* ״שבוע קדימה״: כל השעונים באפליקציה זזים יחד */
   window.Date = class Date extends RD { constructor(...a) { if (a.length) super(...a); else super(RD.now() + days() * 864e5); } static now() { return RD.now() + days() * 864e5; } };
@@ -35,8 +35,19 @@ const Trial = (() => {
   const hex = () => [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join('');
   async function call(req) { await new Promise(f => setTimeout(f, 60)); const db = load(), res = Core.handle(db, JSON.parse(JSON.stringify(req)), { now: new Date().toISOString(), token: hex }); if (res.changes && res.changes.length) save(db); delete res.changes; return JSON.parse(JSON.stringify(res)); }
   const move = n => { localStorage.setItem(DAYS, String(days() + n)); App.scrollTop = true; App.ui = {}; App.tab = 'home'; App.sub = ''; render(1); flush(true); };
-  const wipe = () => { Object.keys(localStorage).filter(k => k.startsWith('nisui:')).forEach(k => localStorage.removeItem(k)); location.hash = ''; location.reload(); };
-  return { call, keys, days, nameOf, db: load, week: () => move(7), wipe };
+  /* FR-1211: שנה של ערבים שכבר היו, כדי לראות דוחות ודף ילד עם הרבה מידע. חולק גם מה שמגיע, כדי שלא יחכו פתאום עשרות פיצות */
+  function year() {
+    const db = load(), put = (t, o) => Core.put(db, {}, t, o), W = 44, ev = +S('every') || 10, kids = db.children.filter(k => k.status === 'active'), n = {}; if (db.sessions.some(s => s.id === 'y1')) return false;
+    const first = db.sessions.map(s => s.date).concat(today()).sort()[0], back = w => { const d = new Date(first + 'T12:00:00'); d.setDate(d.getDate() - 7 * w); return today(d); };
+    for (let w = W; w >= 1; w--) {
+      const d = back(w), s = 'y' + w, here = kids.filter((k, i) => ((i * 31 + w * 17 + (i * w) % 7) % 100) < 42 + (W - w) / 2); put('sessions', { id: s, date: d, book_id: 'b1', topic: 'מפגש ' + (W + 1 - w), status: 'closed', opened: d + 'T17:00:00Z', closed: d + 'T18:30:00Z' });
+      here.forEach((k, i) => { put('attendance', { id: s + '|' + k.id, session_id: s, child_id: k.id, ts: d + 'T17:10:00Z', method: 'scan', by: 'admin' }); if (!n[k.id]) { n[k.id] = 0; if (k.joined > d) put('children', { id: k.id, joined: d }); } if (!(++n[k.id] % ev)) put('pizzas', { id: k.id + '|y' + n[k.id], child_id: k.id, milestone: String(n[k.id]), ts: d + 'T18:20:00Z', by: 'admin' }); if ((i + w) % 6 === 0 && i < 24) put('draws', { id: 'yd' + w + '_' + i, session_id: s, child_id: k.id, ts: d + 'T18:10:00Z', by: 'admin' }); });
+      if (w % 4 === 0) { put('donations', { id: 'yn' + w, name: 'תורם בדוי', amount: '300', method: 'פייבוקס', date: d, status: 'confirmed', ts: d + 'T10:00:00Z' }); put('expenses', { id: 'ye' + w, date: d, category: 'פיצה', amount: '240', by: 'admin' }); }
+    }
+    save(db); return true;
+  }
+  const wipe = () => { Object.keys(localStorage).filter(k => k.startsWith('nisui:') && k !== 'nisui:hello').forEach(k => localStorage.removeItem(k)); location.hash = ''; location.reload(); };
+  return { call, keys, days, nameOf, db: load, week: () => move(7), year, wipe };
 })();
 /* דף שלם של מקרים, ומתחת לכל כרטיס מה אמור להופיע במסך הסריקה */
 const trialCases = () => { const c5 = Core.code(5); return [
@@ -51,7 +62,7 @@ const trialGuide = [
   ['כרטיסים לא תקינים', 'סורקים את 13 (הוחלף), את 14 (בוטל), ספח במקום הכרטיס, וכל ברקוד מרובע אחר. בכל פעם כתוב מה הבעיה. בדף המקרים יש עוד.'], ['שכח כרטיס', 'במסך הסריקה, ״שכח כרטיס״, ובוחרים ילד לפי השם.'],
   ['הגרלה', 'בפס הצהוב ״להביא 12 ילדים״, ואז מגרילים 4 זוכים וסוגרים את הערב.'], ['לימוד בבית', 'באפליקציית ההורים, ״הדרך לסיום״: לוחצים על פרק, מסמנים הלכות ולוחצים ״אישור״. ״למדנו הכול עד״ מקפיץ קדימה, ובסוף הספר מופיע ״הדרן עלך״.'], ['ילדים לזיהוי', 'בלשונית ״עוד״. את ״אביתר מזרחי״ מחברים לילד שנרשם בכרטיס 11. על ״לוי״ בוחרים ילד, או ״לא יודע״.'], ['כפילות', 'דף הבית, ״כפילות אפשרית״: מאחדים את 3 ו-25, ואז מבטלים.'],
   ['פיצה', 'לוחצים ״שבוע קדימה״ בפס הצהוב, פותחים ערב, סורקים את 2 ומחלקים פיצה.'], ['הגרלה גדולה', 'מתקדמים 3 שבועות, ופותחים את ההגרלה הגדולה.'],
-  ['תפקידים', 'בפס הצהוב נכנסים בתור עוזר סריקה ובתור אחראי פיצה, ורואים מה כל אחד רואה.'], ['כל המשפחה', 'באפליקציית ההורים, ״להורים״, ״חיבור כרטיס נוסף״: מוסיפים את 1 ואת 2. נפתח ״כולנו״, ולכל ילד יש פרופיל.'], ['אקסל', 'דוחות, ״ייצוא לאקסל״. כל חומר הגלם: בפס הצהוב, ״הנתונים של הניסוי באקסל״.']];
+  ['תפקידים', 'בפס הצהוב נכנסים בתור עוזר סריקה ובתור אחראי פיצה, ורואים מה כל אחד רואה.'], ['כל המשפחה', 'באפליקציית ההורים, ״להורים״, ״חיבור כרטיס נוסף״: מוסיפים את 1 ואת 2. נפתח ״כולנו״, ולכל ילד יש פרופיל.'], ['הרבה מידע', 'בפס הצהוב, ״להוסיף שנה של מפגשים״. עוברים על הדוחות, על ״דוח מפורט״ ועל הדף של ילד, ובודקים שנעים לקרוא.'], ['אקסל', 'דוחות, ״ייצוא לאקסל״. כל חומר הגלם: בפס הצהוב, ״הנתונים של הניסוי באקסל״.']];
 /* חומר הגלם לאקסל: כל הטבלאות כמו בגיליון של המערכת, ולפניהן הדוחות. קובץ xlsx הוא zip של קובצי XML, וכאן בלי דחיסה */
 const Xlsx = {
   crc(b) { const t = this.t = this.t || Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; }); let c = ~0; for (const x of b) c = t[(c ^ x) & 255] ^ (c >>> 8); return ~c >>> 0; },
@@ -83,12 +94,18 @@ const trialTools = () => {
   const admin = AP === 'nihul', s = App.db && openSession();
   return `<p>הכול כאן בדוי ונשמר רק בטלפון הזה. המערכת האמיתית לא מושפעת.</p><p class="sm mut">התאריך בניסוי: ${hd(today())}</p><div class="list">
   ${s && isStaff() ? `<button class="li" data-a="trBring">${ic('kids')}<span class="t">להביא 12 ילדים לערב</span></button>` : ''}<button class="li" data-a="trWeek">${ic('cal')}<span class="t">שבוע קדימה</span></button>
-  ${admin ? `<button class="li" data-a="trGuide">${ic('check')}<span class="t">מה לנסות, לפי הסדר</span></button>${isAdm() ? `<button class="li" data-a="trPrint">${ic('print')}<span class="t">הדפסת דפי הניסוי</span></button>` : ''}<a class="li" href="../horim/" target="_blank" rel="noopener">${ic('heart')}<span class="t">אפליקציית ההורים</span></a>${[['admin', 'מנהל'], ['helper', 'עוזר סריקה'], ['pizza', 'אחראי פיצה']].filter(r => r[0] !== App.role).map(([r, l]) => `<button class="li" data-a="trRole" data-v="${r}">${ic('gear')}<span class="t">להיכנס בתור ${l}</span></button>`).join('')}` : `<a class="li" href="../nihul/" target="_blank" rel="noopener">${ic('gear')}<span class="t">אפליקציית הניהול</span></a>`}
+  ${admin ? `<button class="li" data-a="trGuide">${ic('check')}<span class="t">מה לנסות, לפי הסדר</span></button>${isAdm() && !App.db.sessions.some(s => s.id === 'y1') ? `<button class="li" data-a="trYear">${ic('chart')}<span class="t">להוסיף שנה של מפגשים שכבר היו</span></button>` : ''}${isAdm() ? `<button class="li" data-a="trPrint">${ic('print')}<span class="t">הדפסת דפי הניסוי</span></button>` : ''}<a class="li" href="../horim/" target="_blank" rel="noopener">${ic('heart')}<span class="t">אפליקציית ההורים</span></a>${[['admin', 'מנהל'], ['helper', 'עוזר סריקה'], ['pizza', 'אחראי פיצה']].filter(r => r[0] !== App.role).map(([r, l]) => `<button class="li" data-a="trRole" data-v="${r}">${ic('gear')}<span class="t">להיכנס בתור ${l}</span></button>`).join('')}` : `<a class="li" href="../nihul/" target="_blank" rel="noopener">${ic('gear')}<span class="t">אפליקציית הניהול</span></a>`}
   <button class="li" data-a="trXls">${ic('down')}<span class="t">הנתונים של הניסוי באקסל</span></button><button class="li" data-a="trReset">${ic('undo')}<span class="t">התחלה מחדש</span></button></div><p class="sm mut">הספח של כרטיס ניסוי עובד רק בטלפון הזה, כי אין שרת. מהירות השמירה, התראות ושני טלפונים יחד לא נבדקים כאן.</p>`;
 };
 ACT.trial = () => { closeSheet(true); openSheet({ title: 'סביבת ניסוי', html: trialTools }); };
 ACT.trWeek = () => { closeSheet(true); const s = App.db && isStaff() && openSession(); if (s) act('session.close', { id: s.id }, { quiet: 1 }); Trial.week(); toast((s ? 'הערב נסגר. ' : '') + 'עברנו ל-' + dmy(today())); };
 ACT.trBring = () => { closeSheet(true); const s = openSession(), here = new Set(Core.present(App.db, s.id).map(a => a.child_id)); active().filter(k => !here.has(k.id)).sort(() => Math.random() - .5).slice(0, 12).forEach(k => act('att.mark', { session_id: s.id, child_id: k.id, method: 'scan' }, { quiet: 1 })); render(1); toast('הגיעו עוד ילדים'); };
+ACT.trYear = async () => { closeSheet(true); if (App.out.length) await flush(true); if (Trial.year()) { await flush(true); render(1); toast('נוספו 44 ערבים. רואים אותם בדוחות ובדף של כל ילד'); } };
+/* כניסה ראשונה לניסוי, גם למי שלא היה שותף לבנייה */
+addEventListener('load', function hello() {
+  if (AP !== 'nihul' || localStorage.getItem('nisui:hello')) return; if (!App.view || App.sheets.length) return setTimeout(hello, 200); localStorage.setItem('nisui:hello', '1');
+  openSheet({ title: 'ברוכים הבאים לניסוי', html: () => `<p>כאן אפשר ללחוץ על הכול. הילדים בדויים, והכול נשמר רק בטלפון הזה. אף הורה לא מקבל מכאן הודעה.</p><button class="btn p big" data-a="trGuide">מה לנסות, לפי הסדר</button><button class="btn" data-a="trYear">${ic('chart')}להוסיף שנה של מפגשים שכבר היו</button><button class="btn" data-a="closeSheet">להתחיל לבד</button><p class="sm mut">כל הכלים של הניסוי נמצאים בפס הצהוב שלמעלה.</p>` });
+});
 ACT.trRole = d => { closeSheet(true); LS.set('key', Trial.keys[d.v]); location.hash = ''; App.ui = {}; boot(); };
 ACT.trGuide = () => { closeSheet(true); openSheet({ title: 'מה לנסות', html: () => `<ol class="col" style="padding-inline-start:22px">${trialGuide.map(([t, x]) => `<li><b>${t}</b><p>${x}</p></li>`).join('')}</ol>` }); };
 ACT.trPrint = () => {

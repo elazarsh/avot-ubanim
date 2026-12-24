@@ -1,1 +1,1 @@
-window.CONFIG = { trial: true };
+window.CONFIG = { trial: true, home: 'https://avot-ubanim.web.app/nisui/' };

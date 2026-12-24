@@ -148,7 +148,7 @@ var Core = (function () {
     var r = childByCard(db, int(q.card)); if (r.state === 'free') return { ok: true, stamps: 0 };
     if (r.state !== 'ok' || !r.child || r.child.family_id || ['active', 'inactive'].indexOf(r.child.status) < 0) return { ok: false };
     /* השם נמסר רק למי שיש לו את הקוד הסודי מהספח, כדי שההורה לא יקליד אותו שוב */
-    var x = stats(db).by.get(r.child.id), o = { ok: true, stamps: x.total }; if (x.pending) o.pending = true; if (r.child.first) { o.first = r.child.first; o.last = r.child.last; } return o;
+    var x = stats(db).by.get(r.child.id), o = { ok: true, stamps: x.total }; if (x.pending) o.pending = true; if (r.child.first) { o.first = r.child.first; o.last = r.child.last; } if (r.child.sex === 'f') o.girl = true; return o; /* כדי שהטופס יראה את מה שכבר רשום */
   }
 
   /* ---------- גישה לנתונים ---------- */
@@ -239,6 +239,11 @@ var Core = (function () {
   }
   /* רוב הילדים בנים, ולכן זו ברירת המחדל ברישום. ״לא ידוע״ נשמר רק כשבוחרים בו */
   function sexOf(v) { return v === 'm' || v === 'f' ? v : ''; }
+  /* שם של שנת לימוד לפי השנה שבה היא מסתיימת, כמו ב-schoolYear: 2027 היא תשפ״ז */
+  function hebYear(y) {
+    var n = (y + 3760) % 1000, s = ''; [[400, 'ת'], [300, 'ש'], [200, 'ר'], [100, 'ק'], [90, 'צ'], [80, 'פ'], [70, 'ע'], [60, 'ס'], [50, 'נ'], [40, 'מ'], [30, 'ל'], [20, 'כ']].forEach(function (x) { while (n >= x[0]) { s += x[1]; n -= x[0]; } });
+    if (n === 15) s += 'טו'; else if (n === 16) s += 'טז'; else { if (n >= 10) { s += 'י'; n -= 10; } s += ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט'][n]; } return s.length > 1 ? s.slice(0, -1) + '״' + s.slice(-1) : s + '׳';
+  }
   /* ---------- חישובים ---------- */
   /* ההגרלה הגדולה האחרונה שהייתה לפני המערכת: הסתיימה, ומעולם לא נפתחה כאן */
   function oldCut(db) { return db.grands.reduce(function (m, g) { return g.status === 'done' && !g.opened && g.date > m ? g.date : m; }, ''); }
@@ -598,7 +603,7 @@ var Core = (function () {
     return k;
   }
   act('child.add', STAFF, function (db, d, c) {
-    if (get(db, 'children', 'c_' + c.id)) return { id: 'c_' + c.id };
+    var was = get(db, 'children', 'c_' + c.id); if (was) return { id: was.id, card: was.card };
     var fam = d.family_id ? need(db, 'families', d.family_id) : (d.family && (d.family.phone1 || d.family.name)) ? addFamily(db, c, d.family) : null;
     var k = addChild(db, c, d, fam);
     if (d.session_id) A['att.mark'].run(db, { session_id: d.session_id, child_id: k.id, method: 'new' }, c);
@@ -997,6 +1002,22 @@ var Core = (function () {
   /* ---------- טבלאות שטוחות ל-BI ---------- */
   /* מחושב רק מהמאגר המלא, שיש רק לשרת ולמנהל. בלי היעדרות ואחוזי נוכחות, ADR 0006 */
   var HOW = { scan: 'סריקה', number: 'מספר כרטיס', tap: 'בחירה ברשימה', forgot: 'שכח כרטיס', manual: 'תיקון ידני', new: 'רישום חדש', parent: 'פניית הורה' };
+  /* סיכום לאורך זמן, לערב, לחודש או לשנת לימוד. סכומים של החבורה בלבד: בלי שמות, בלי דירוג ובלי מי לא הגיע, ADR 0006.
+     הממוצע הוא לערב, כדי שחודש עם שני ערבים לא ייראה חלש. ערב פתוח לא נכנס */
+  function trend(db, st, o) {
+    var by = {}, all, inR = function (d) { return d && (!o.from || d >= o.from) && (!o.to || d <= o.to); }, key = function (d, id) { return o.by === 's' ? id || '' : o.by === 'y' ? String(schoolYear(d)) : d.slice(0, 7); };
+    var row = function (k) { return { key: k, from: '', to: '', nights: 0, sum: 0, max: 0, who: {}, fresh: 0, pizzas: 0, wins: 0 }; }, at = function (k) { return by[k] = by[k] || row(k); }; all = row('');
+    st.sessions.forEach(function (s) {
+      if (s.status === 'open' || !inR(s.date) || (o.book && s.book_id !== o.book)) return; var l = present(db, s.id);
+      [at(key(s.date, s.id)), all].forEach(function (r) { r.nights++; r.sum += l.length; r.max = Math.max(r.max, l.length); if (!r.from || s.date < r.from) r.from = s.date; if (s.date > r.to) r.to = s.date; l.forEach(function (a) { r.who[a.child_id] = s.date; }); });
+    });
+    var add = function (d, f) { if (!inR(d) || o.by === 's') return; var k = key(d); [by[k], all].forEach(function (r) { if (r) r[f]++; }); };
+    if (!o.book) { db.children.forEach(function (k) { if (k.status !== 'erased' && k.status !== 'merged') add(k.joined, 'fresh'); }); db.pizzas.forEach(function (p) { if (live(p)) add(String(p.ts).slice(0, 10), 'pizzas'); }); }
+    db.draws.forEach(function (d) { var s = live(d) && get(db, 'sessions', d.session_id); if (s && (!o.book || s.book_id === o.book)) add(s.date, 'wins'); });
+    var end = function (r) { var ids = Object.keys(r.who), g = {}; r.nograde = 0; ids.forEach(function (id) { var k = get(db, 'children', id), x = k && gradeOf(k, r.who[id]); if (x) g[x] = (g[x] || 0) + 1; else r.nograde++; }); r.grades = g; r.kids = ids.length; r.avg = r.nights ? Math.round(r.sum / r.nights) : 0; delete r.who; delete r.sum; return r; };
+    return { rows: Object.keys(by).map(function (k) { return end(by[k]); }).sort(function (a, b) { return a.from < b.from ? -1 : 1; }), all: end(all) };
+  }
+
   function bi(db, day) {
     var st = stats(db), T = {}, bookName = function (id) { var b = get(db, 'books', id); return b ? b.name : ''; }, WHO = ['מספר כרטיס', 'ילד', 'כיתה', 'בן או בת', 'משפחה'];
     var who = function (k, at) { var f = get(db, 'families', k.family_id); return [+k.card, kidName(k), gradeOf(k, at) || 'לא ידוע', k.sex === 'f' ? 'בת' : k.sex === 'm' ? 'בן' : 'לא ידוע', f ? f.name : 'לא מחובר']; };
@@ -1008,6 +1029,9 @@ var Core = (function () {
     db.grands.forEach(function (g) { if (g.status === 'canceled') return; var w = {}; grandWins(db, g.id).forEach(function (x) { w[x.child_id] = x; }); db.grand_entries.forEach(function (e) { var k = get(db, 'children', e.child_id); if (e.grand_id === g.id && int(e.tickets) && k) T['BI הגרלה גדולה'].push([g.date, g.status === 'done' ? 'הסתיימה' : 'פתוחה'].concat(who(k, g.date), [int(e.tickets), w[k.id] ? 'כן' : 'לא', w[k.id] ? w[k.id].prize : ''])); }); });
     T['BI מפגשים'] = [['תאריך', 'ספר', 'נושא', 'נוכחים', 'חדשים', 'זוכים', 'סטטוס']];
     st.sessions.forEach(function (s) { T['BI מפגשים'].push([s.date, bookName(s.book_id), s.topic, present(db, s.id).length, db.children.filter(function (k) { return k.joined === s.date; }).length, db.draws.filter(function (d) { return d.session_id === s.id && live(d); }).map(function (d) { return kidName(get(db, 'children', d.child_id)); }).join(', '), s.status === 'open' ? 'פתוח' : 'סגור']); });
+    T['BI חודשים'] = [['חודש', 'שנת לימוד', 'ערבים', 'ממוצע לערב', 'הערב הגדול', 'ילדים שונים', 'ילדים חדשים', 'בלי כיתה', 'פיצות', 'זכיות בהגרלה', 'תרומות שהתקבלו', 'הוצאות']];
+    var sumIn = function (l, ok, m) { return l.reduce(function (n, x) { return ok(x) && String(x.date).slice(0, 7) === m ? n + (+x.amount || 0) : n; }, 0); };
+    trend(db, st, { by: 'm' }).rows.forEach(function (r) { T['BI חודשים'].push([r.key, hebYear(schoolYear(r.key + '-01')), r.nights, r.avg, r.max, r.kids, r.fresh, r.nograde, r.pizzas, r.wins, sumIn(db.donations, function (d) { return d.status === 'confirmed'; }, r.key), sumIn(db.expenses, live, r.key)]); });
     T['BI סיום ספרים'] = [['ספר'].concat(WHO, ['מפגשים שהגיע', 'מפגשים בספר', 'יחידות שלמד', 'יחידות בספר', 'סיים', 'נקבע לפי', 'כמה חסר'])];
     db.books.forEach(function (b) { var r = bookReport(db, b.id, st); r.rows.forEach(function (q) { T['BI סיום ספרים'].push([b.name].concat(who(q.child, b.end || day), [q.attended, r.sessions, q.units, int(b.units), q.finished ? 'כן' : 'לא', q.how, q.gap])); }); });
     T['BI כספים'] = [['תאריך', 'סוג', 'קטגוריה', 'שם', 'אמצעי', 'סכום', 'סטטוס']];
@@ -1018,6 +1042,6 @@ var Core = (function () {
 
   return { TABLES: TABLES, DEFAULTS: DEFAULTS, ABOUT: ABOUT, KEYS: KEYS, empty: empty, get: get, put: put, setting: setting, run: run, handle: handle, auth: auth, view: view, stats: stats, bookReport: bookReport,
     plan: plan, span: span, spanItems: spanItems, spanLabel: spanLabel, chunk: chunk, pack: pack, unpack: unpack, nextStudy: nextStudy, books: cat, heb: heb,
-    present: present, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, grandOn: grandOn, nextGrand: nextGrand, childByCard: childByCard, family: family, road: road, levels: levels, values: values, shelf: shelf, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, splitName: splitName, find: find, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
+    present: present, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, grandOn: grandOn, nextGrand: nextGrand, childByCard: childByCard, family: family, road: road, levels: levels, values: values, shelf: shelf, trend: trend, schoolYear: schoolYear, hebYear: hebYear, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, splitName: splitName, find: find, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

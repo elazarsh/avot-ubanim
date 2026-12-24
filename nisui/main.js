@@ -6,6 +6,17 @@ const DEMO = !HOSTED && !TRIAL && !(window.CONFIG && CONFIG.api);
 const AP = window.APP || '', ROOT = window.ROOT || ''; /* horim = הורים, nihul = ניהול. שתי אפליקציות נפרדות מאותו קוד */
 const App = { key: '', role: '', view: null, db: null, out: [], tab: 'home', sub: '', sheets: [], ui: {}, net: 'ok', demoRole: 'admin', by: '' };
 const LS = { p: (TRIAL ? 'nisui:' : 'avot:') + (AP === 'nihul' ? 'n:' : ''), get(k) { try { return JSON.parse(localStorage.getItem(LS.p + k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(LS.p + k, JSON.stringify(v)); } catch { } }, del(k) { try { localStorage.removeItem(LS.p + k); } catch { } } };
+/* הכתובת הקבועה, CONFIG.home. מי שנכנס מכתובת ישנה עובר אליה לבד, עם הקוד שבקישור או זה ששמור בטלפון. ADR 0008.
+   לא עוברים בלי קליטה, כשהכתובת החדשה לא עונה, או כשיש סימון שעוד לא נשלח. עד אז האפליקציה עובדת מהכתובת הישנה כרגיל */
+const HOME = window.CONFIG && CONFIG.home || '';
+async function moveHome() {
+  if (!HOME || DEMO || HOSTED || location.protocol !== 'https:' || new URL(HOME).host === location.host || navigator.onLine === false) return;
+  /* נבדק גם אחרי התשובה. מי שכבר נגע במסך, למשל התחיל למלא טופס, נשאר, ויעבור בפתיחה הבאה */
+  let used = false; ['pointerdown', 'keydown', 'input'].forEach(e => addEventListener(e, () => { used = true; }, { capture: true, once: true }));
+  const wait = () => { try { return Object.keys(localStorage).some(k => /^avot:(n:)?(out|mk):/.test(k) && !['[]', '{}', 'null'].includes(localStorage.getItem(k))) || used; } catch { return false; } };
+  if (wait()) return; /* קוראים את התשובה, כדי לא לשלוח אף אחד לאתר שקיים אבל ריק */ try { if (!(await fetch(HOME + 'icon.svg', { cache: 'no-store' })).ok) return; } catch { return; } if (wait()) return;
+  const root = new URL(ROOT || './', location.href.split('#')[0]).pathname, key = !TRIAL && LS.get('key'); location.replace(HOME + location.pathname.slice(root.length) + (location.hash || (key ? '#k=' + key : '')));
+}
 const S = k => App.db ? Core.setting(App.db, k) : (App.view?.settings?.[k] ?? Core.DEFAULTS[k] ?? '');
 const N = k => Core.int(S(k));
 const isStaff = () => App.role === 'admin' || App.role === 'helper';
@@ -46,12 +57,14 @@ async function flush(force) {
     if (!res.ok) { if (res.error === 'auth') { App.dead = res.message; LS.del('view:' + slot()); if (LS.get('key') === key) LS.del('key'); App.view = App.db = null; App.role = ''; render(1); return; } throw new Error(res.message); }
     App.net = 'ok'; const ids = new Set(batch.map(a => a.id)); App.out = App.out.filter(a => !ids.has(a.id)); if (!DEMO) LS.set('out:' + slot(), App.out);
     const bad = res.results.filter(r => !r.ok); if (bad.length) { App.full = true; toast(bad[0].error + (bad.length > 1 ? ' (ועוד ' + (bad.length - 1) + ')' : ''), { err: 1 }); }
+    /* FR-013: מישהו אחר כבר רשם את המספר הזה מטלפון אחר, והשרת נתן לילד מספר פנוי. מי שמחזיק את הכרטיס חייב לדעת */
+    const moved = batch.map(a => ({ a, r: res.results.find(r => r.id === a.id) })).filter(({ a, r }) => /^child\.(add|card)$/.test(a.type) && +a.data.card && r?.ok && r.out?.card && +r.out.card !== +a.data.card);
     if (res.pulse) {
       const p = res.pulse; if (p.kids !== App.db.children.length || !p.session || p.session.status !== 'open') { App.full = true; schedule(300); }
       p.attendance.forEach(r => Core.put(App.db, {}, 'attendance', r)); p.draws.forEach(r => Core.put(App.db, {}, 'draws', r));
       App.out.forEach(a => { try { Core.run(App.db, a, lctx()); } catch { } }); _st = null;
     } else { App.full = false; App.fullAt = Date.now(); setView(res.view); if (!DEMO) LS.set('view:' + slot(), res.view); }
-    render(); if (App.out.length) schedule(200);
+    render(); moved.forEach(({ a, r }) => cardMoved(r.out.id || a.data.id, a.data, r.out.card)); if (App.out.length) schedule(200);
     return res;
   } catch (e) { App.net = 'off'; if (App.out.length || !App.view) schedule(6000); App.neterr = e.message; if (!App.view) render(1); }
   finally { busy = false; paintSync(); }
@@ -86,7 +99,7 @@ FORM.paste = o => { const m = /k=([\w-]{12,})/.exec(o.u) || /(?:^|[^0-9a-f])([0-
 
 /* גיליונות תחתונים */
 const sheetInner = s => `<header><h2>${esc(typeof s.title === 'function' ? s.title() : s.title)}</h2><button class="x" data-a="closeSheet" aria-label="סגירה">${ic('x')}</button></header>${s.html()}`;
-function openSheet(s) { const o = document.createElement('div'); o.className = 'ov'; o.innerHTML = `<div class="sheet ${s.tall ? 'tall' : ''}" role="dialog" aria-modal="true" tabindex="-1"></div>`; s.el = o; s.back = document.activeElement; App.sheets.push(s); o.firstElementChild.innerHTML = sheetInner(s); document.body.append(o); o.addEventListener('pointerdown', e => { if (e.target === o) closeSheet(); }); o.firstElementChild.focus({ preventScroll: true }); return s; }
+function openSheet(s) { const o = document.createElement('div'); o.className = 'ov'; o.innerHTML = `<div class="sheet ${s.tall ? 'tall' : ''} ${s.cls || ''}" role="dialog" aria-modal="true" tabindex="-1"></div>`; s.el = o; s.back = document.activeElement; App.sheets.push(s); o.firstElementChild.innerHTML = sheetInner(s); document.body.append(o); o.addEventListener('pointerdown', e => { if (e.target === o) closeSheet(); }); o.firstElementChild.focus({ preventScroll: true }); return s; }
 /* מקלדת פתוחה מקצרת את האזור הנראה, לא את הדף. החלוניות יושבות רק באזור הנראה, והתוצאות של חיפוש לא מוסתרות */
 { const vv = window.visualViewport, fit = () => { const r = document.documentElement.style; r.setProperty('--vh', Math.round(vv.height * vv.scale) + 'px'); r.setProperty('--vt', Math.round(vv.offsetTop) + 'px'); }; if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit(); } }
 document.addEventListener('focusin', e => { if (e.target.dataset?.sel) e.target.fresh = 1; /* נגיעה ראשונה בשדה מסמנת את מה שכתוב בו, וההקלדה מחליפה */ const s = e.target.closest?.('.main .search, .band .search'); if (s) setTimeout(() => s.isConnected && s.scrollIntoView({ block: 'start', behavior: 'smooth' }), 260); });
@@ -96,7 +109,7 @@ ACT.yes = () => { const s = App.sheets.at(-1); closeSheet(); s.yes(); };
 ACT.closeSheet = () => closeSheet();
 ACT.tab = d => { App.tab = d.v; App.sub = d.sub || ''; App.scrollTop = true; closeSheet(true); render(1); };
 ACT.sub = d => { App.sub = d.v; App.scrollTop = true; render(1); if (d.v === 'log') flush(true); };
-ACT.set = d => { App.ui[d.k] = d.v; render(1); };
+ACT.set = d => { App.ui[d.k] = d.v; render(1); }; ACT.moreL = d => { App.ui['n_' + d.v] = +d.n; render(1); };
 ACT.copy = d => copy(d.v);
 
 document.addEventListener('click', e => { const el = e.target.closest('[data-a]'); if (!el || el.disabled) return; if (el.tagName !== 'A' || el.getAttribute('href')?.startsWith('#')) e.preventDefault(); ACT[el.dataset.a]?.(el.dataset, el, e); });
@@ -108,6 +121,8 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (App.sh
 
 /* ---------- הפעלה ---------- */
 function boot() {
+  /* הקישור הקצר שעל הספח, ומי שמקליד רק את הכתובת */ if (!AP && !DEMO && !HOSTED && /^(#c=.*|#join)?$/.test(location.hash)) return location.replace('horim/' + location.hash);
+  moveHome();
   const h = location.hash, m = /[#&]k=([\w-]+)/.exec(h), c = /^#c=(\d{1,4})-(\w{6})$/.exec(h);
   if (DEMO) { App.key = Demo.keys[App.demoRole]; }
   else if (HOSTED) App.key = 'hosted-admin';
