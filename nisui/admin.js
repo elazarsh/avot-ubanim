@@ -235,7 +235,7 @@ function kidForm(o = {}) {
   <div class="two"><label class="f">כיתה, לא חובה<select name="grade">${gradeOpts('', 'לא ידוע')}</select></label>${sexPick('')}</div>
   <label class="f">טלפון הורה, לא חובה<input name="phone" type="tel" inputmode="tel"></label>${paperOn() ? '<label class="f">חתימות מהכרטיסייה הישנה, אם הביא אותה<input name="opening" inputmode="numeric" data-sel="1" placeholder="0"></label>' : ''}
   <button type="submit" class="btn p big">${s ? 'רישום וסימון שהגיע' : 'רישום'}</button></form>
-  ${o.card ? `<button class="btn" data-a="attach" data-v="${nx}">זה כרטיס חדש לילד שכבר רשום</button>` : ''}` }); setTimeout(() => $('#n_first')?.focus(), 60);
+  ${o.card ? `<button class="btn" data-a="attach" data-v="${nx}">זה כרטיס חדש לילד שכבר רשום</button>` : ''}` }); setTimeout(() => { if (!document.activeElement?.matches('.sheet input, .sheet select')) $('#n_first')?.focus(); }, 60); /* לא חוטפים את המקלדת ממי שכבר נגע בשדה */
 }
 FORM.addKid = (o, f) => {
   const sh = App.sheets.at(-1), s = !sh.o?.vou && openSession(), same = active().find(k => k.first === o.first.trim() && k.last === o.last.trim());
@@ -359,10 +359,10 @@ VIEWS.a_reports = () => {
     ${ses.length ? `<div class="list">${ses.slice().reverse().slice(0, 3).map(sesLi).join('')}</div>` : ''}${more('')}${gaps([GAP.grade(), GAP.name(), GAP.paper()])}`);
 };
 const sesLi = s => `<button class="li" data-a="sessionSheet" data-v="${esc(s.id)}"><span class="grow"><span class="t">${heb(s.date)}</span> ${greg(s.date)} <span class="sm mut">${esc(s.topic)}</span></span><b class="num" style="font-size:22px">${Core.present(App.db, s.id).length}</b></button>`;
-/* התקופה: q שלושה חודשים, all הכול, או שנת לימוד לפי השנה שבה היא מסתיימת */
+/* התקופה: q החודש ושני החודשים שלפניו, מתחילתם, כדי שסיכום לפי חודש יתאים למפגשים, all הכול, או שנת לימוד לפי השנה שבה היא מסתיימת */
 const years = () => [...new Set(st().sessions.filter(s => s.status !== 'open').map(s => Core.schoolYear(s.date)))].sort((a, b) => b - a);
 function period() {
-  const ys = years(), cur = Core.schoolYear(today()); let v = App.ui.rp; if (v === undefined) v = ys.includes(cur) ? String(cur) : 'all'; const d = new Date(toD(today())); d.setMonth(d.getMonth() - 3);
+  const ys = years(), cur = Core.schoolYear(today()); let v = App.ui.rp; if (v === undefined) v = ys.includes(cur) ? String(cur) : 'all'; const d = new Date(toD(today())); d.setDate(1); d.setMonth(d.getMonth() - 2);
   return v === 'q' ? { v, from: today(d), to: today(), name: 'שלושת החודשים האחרונים' } : v === 'all' ? { v, from: '', to: '', name: 'מאז ההתחלה' } : { v, from: v - 1 + '-09-01', to: v + '-08-31', name: 'שנת ' + Core.hebYear(+v) };
 }
 const inP = d => { const p = period(); return !!d && (!p.from || d >= p.from) && (!p.to || d <= p.to); };
@@ -372,7 +372,7 @@ const auto = o => { const n = Core.trend(App.db, st(), { ...o, by: 'm' }); retur
 const MON = m => new Date(+m.slice(0, 4), +m.slice(5, 7) - 1, 5).toLocaleDateString('he-IL', { month: 'long', year: 'numeric' }), gl = (by, k) => by === 'y' ? Core.hebYear(+k.key) : by === 'm' ? +k.key.slice(5) + '.' + k.key.slice(2, 4) : dm(k.from);
 const grpBar = (g, no) => `<div class="row wrap grp"><span class="sm mut">לפי</span>${[['s', 'ערב'], ['m', 'חודש'], ['y', 'שנה']].filter(x => x[0] !== no).map(([v, l]) => `<button class="btn s" data-a="repG" data-v="${v}" aria-pressed="${g === v}">${l}</button>`).join('')}</div>`;
 /* רשימה ארוכה: שורה לכל חודש, והאחרון פתוח */
-const months = (l, date, sum, li) => { const m = {}; l.forEach(x => { const k = String(date(x)).slice(0, 7); (m[k] = m[k] || []).push(x); }); return Object.keys(m).sort().reverse().map((k, i) => `<details class="mon" ${i ? '' : 'open'}><summary><b class="grow">${MON(k)}</b><span class="sm mut">${sum(m[k])}</span></summary><div class="list">${m[k].map(li).join('')}</div></details>`).join('') || '<div class="empty">אין נתונים בתקופה הזאת</div>'; };
+const months = (l, date, sum, li) => { const m = {}; l.forEach(x => { const k = String(date(x)).slice(0, 7); (m[k] = m[k] || []).push(x); }); return Object.keys(m).sort().reverse().map((k, i) => `<details class="mon" data-fold="mo_${esc(App.sub || 's')}_${k}" ${App.ui[`f_mo_${App.sub || 's'}_${k}`] ?? !i ? 'open' : ''}><summary><b class="grow">${MON(k)}</b><span class="sm mut">${sum(m[k])}</span></summary><div class="list">${m[k].map(li).join('')}</div></details>`).join('') || '<div class="empty">אין נתונים בתקופה הזאת</div>'; };
 const csvBar = (l, h) => `<div class="col exps"><h3>${h || 'ייצוא של ' + period().name}</h3>${l.map(([v, t]) => `<button class="btn" data-a="repCsv" data-v="${v}">${ic('down')}${t}</button>`).join('')}</div>`;
 const lastYear = (o, avg) => { const p = period(); if (p.v === 'all' || !avg) return ''; const b = d => { const x = toD(d); x.setFullYear(x.getFullYear() - 1); return today(x); }, w = Core.trend(App.db, st(), { ...o, by: 'y', from: b(p.from), to: b(p.to > today() ? today() : p.to) }).all; if (!w.nights) return ''; const d = avg - w.avg; return `<p class="sm mut">${d ? `${Math.abs(d)} ${d > 0 ? 'יותר' : 'פחות'} בממוצע מאשר` : 'כמו'} באותה תקופה בשנה שעברה.</p>`; };
 const FULL = {

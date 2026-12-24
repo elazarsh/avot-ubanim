@@ -87,7 +87,8 @@ function render(force) {
   app.classList.toggle('nonav', !isStaff()); document.documentElement.classList.toggle('staff', AP === 'nihul' || isStaff() || App.role === 'pizza');
   app.innerHTML = App.dead ? deadView() : !App.view ? loadView() : App.role === 'admin' || App.role === 'helper' ? VIEWS.shell() : VIEWS[App.role]();
   if (App.scrollTop) { App.scrollTop = false; scrollTo(0, 0); } else scrollTo(0, y);
-  App.sheets.forEach(s => { if (s.live && s.el) { const p = s.el.firstElementChild, t = p.scrollTop; p.innerHTML = sheetInner(s); p.scrollTop = t; } });
+  /* מי שמקליד בחלון לא מאבד את המקלדת ברענון מהרקע. החלון מתעדכן כשיוצאים מהשדה */ const typing = !force && a?.matches('input:not([type=checkbox]):not([type=radio]), textarea, select') && a;
+  App.sheets.forEach(s => { if (typing && s.el?.contains(typing)) { App.dirty = true; return; } if (s.live && s.el) { const p = s.el.firstElementChild, t = p.scrollTop; p.innerHTML = sheetInner(s); p.scrollTop = t; } });
   Scan.paint(); Raffle.paint(); $('#demo') && demoBar();
 }
 function liveList() { const l = $('#list'); if (l && VIEWS['list_' + App.tab]) l.innerHTML = VIEWS['list_' + App.tab](); }
