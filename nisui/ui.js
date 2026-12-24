@@ -11,6 +11,8 @@ const dmy = s => s ? dm(s) + '.' + toD(s).getFullYear() : '';
 const day = s => s ? 'יום ' + ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'][toD(s).getDay()] : '';
 const gem = n => { if (n === 15) return 'ט״ו'; if (n === 16) return 'ט״ז'; const t = ['', 'י', 'כ', 'ל'][Math.floor(n / 10)] + ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט'][n % 10]; return t.length > 1 ? t[0] + '״' + t[1] : t + '׳'; };
 const heb = s => { try { const p = new Intl.DateTimeFormat('he-u-ca-hebrew', { day: 'numeric', month: 'long' }).formatToParts(toD(s)), g = t => p.find(x => x.type === t).value; return gem(+g('day')) + ' ב' + g('month'); } catch { return ''; } };
+/* מועד בכותרת או בהזמנה: יום ותאריך עברי, ולידו הלועזי בקטן. ברשימות צפופות, ביומן ובנתונים מהאקסל נשאר לועזי קצר */
+const greg = s => `<small class="greg">${dmy(s)}</small>`, hd = s => s ? `${day(s)}, ${heb(s)} ${greg(s)}` : '';
 const hm = ts => { const d = new Date(ts); return isNaN(d) ? '' : String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
 const nis = n => '₪' + Math.round(n).toLocaleString('he-IL');
 const plural = (n, one, many) => n === 1 ? one : n + ' ' + many;

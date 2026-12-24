@@ -36,12 +36,12 @@ const canMark = b => S('parent_progress') === '1' && b.status === 'active';
 /* הלימוד הבא, עם קישור לקריאה מראש */
 function nextBox(k) {
   const n = App.view.next, b = n && k.books.find(x => x.id === n.book_id), p = b && Core.plan(b); if (!p) return '';
-  return `<section class="nextup col"><p class="sm">${n.open ? 'הערב לומדים' : `הלימוד הבא: ${day(n.date)}, ${dm(n.date)}`}</p><h2>${esc(Core.spanLabel(n.from, n.to))}</h2><ol class="hal">${Core.spanItems(p, n.from, n.to).map(i => `<li><b>${refNum(i, n.from, n.to)}</b><a target="_blank" rel="noopener" href="${esc(i.url)}">${esc(i.title)}</a></li>`).join('')}</ol></section>`;
+  return `<section class="nextup col"><p class="sm">${n.open ? 'הערב לומדים' : `הלימוד הבא: ${hd(n.date)}`}</p><h2>${esc(Core.spanLabel(n.from, n.to))}</h2><ol class="hal">${Core.spanItems(p, n.from, n.to).map(i => `<li><b>${refNum(i, n.from, n.to)}</b><a target="_blank" rel="noopener" href="${esc(i.url)}">${esc(i.title)}</a></li>`).join('')}</ol></section>`;
 }
 function studyBox(k, b) {
   const s = Study.state(k, b), pos = App.view.next?.book_id === b.id ? s.p.refs.slice(0, s.p.at[App.view.next.from] || 0) : [], behind = pos.filter(r => !s.has(r)).length, q = `data-k="${esc(k.id)}" data-b="${esc(b.id)}"`;
   return `<section class="box col book"><div class="row"><div class="grow"><p class="sm mut">הספר שלנו</p><h2>${esc(b.name)}</h2></div><b class="num pct">${Math.floor(100 * s.done / s.p.refs.length)}%</b></div><div class="track"><i style="width:${100 * s.done / s.p.refs.length}%"></i></div>
-  <p>${b.finished ? 'סיימתם את הספר, והסיום אושר. מזל טוב!' : !s.left ? 'סיימתם את כל ההלכות! הסיום מחכה לאישור.' : `למדתם ${s.done} הלכות. ${leftTxt(s.left)} לסיום הספר.`}${b.siyum ? ` חוגגים ב${day(b.siyum)}, ${heb(b.siyum)}.` : ''}</p>
+  <p>${b.finished ? 'סיימתם את הספר, והסיום אושר. מזל טוב!' : !s.left ? 'סיימתם את כל ההלכות! הסיום מחכה לאישור.' : `למדתם ${s.done} הלכות. ${leftTxt(s.left)} לסיום הספר.`}${b.siyum ? ` חוגגים ב${hd(b.siyum)}.` : ''}</p>
   <div class="chps">${s.p.ch.map(c => { const n = c.items.filter(i => s.has(i.ref)).length, t = c.items.length; return `<button class="${n === t ? 'full' : n ? 'some' : ''}" data-a="stCh" data-v="${c.n}" ${q} aria-label="פרק ${Core.heb(c.n)}, ${esc(c.name)}, ${n} מתוך ${t}"><b>${Core.heb(c.n)}</b><span>${n === t ? ic('check') : `${n}/${t}`}</span></button>`; }).join('')}</div>
   <p class="sm mut">${canMark(b) ? 'לוחצים על פרק כדי לראות מה נשאר בו, ולסמן מה שלמדתם בבית.' : 'לוחצים על פרק כדי לראות מה נשאר בו.'}</p>
   ${canMark(b) && behind > 0 && !Object.keys(s.mine).length ? `<button class="btn" data-a="stTill" ${q}>${ic('check')}למדנו הכול עד ${esc(Core.spanLabel(pos.at(-1), pos.at(-1)))}</button>` : ''}</section>`;

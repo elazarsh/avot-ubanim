@@ -10,6 +10,8 @@ const Trial = (() => {
   const key = r => ('nisui' + r + '0'.repeat(32)).slice(0, 32), keys = { admin: key('admin'), helper: key('helper'), pizza: key('pizza') }, CLAIM = 'nisui-cards';
   const FIRST = 'נועם,איתן,יהודה,דוד,אוריה,יאיר,אריאל,נריה,עמיחי,שילה,אביתר,יונתן,אלישע,בניה,מתניה,צבי,תמר,יוסף,נעמה,רועי,ידידיה,שמואל,אסף,חיים'.split(','), LAST = 'כהן,לוי,מזרחי,פרץ,ביטון,דהן,אברהם,פרידמן,שפירא,אזולאי,מלכה,כץ'.split(',');
   const MORE = 'אורי,נתנאל,אליהו,ידידיה,ראם,עילאי,הראל,אביחי,שלמה,מעוז,אלון,יהונתן,ניר'.split(',');
+  /* השם שמודפס על כרטיס 1 עד 16, גם אם הילד עוד לא במאגר */
+  const nameOf = n => n <= 16 ? FIRST[n - 1] + ' ' + LAST[((n - 1) * 5) % LAST.length] : '';
   const at = n => { const d = new Date(); d.setDate(d.getDate() + n); return today(d); };
   function seed() {
     const db = Core.empty(), put = (t, o) => Core.put(db, {}, t, o); Object.entries({ ...Core.DEFAULTS, program: 'אבות ובנים', when: 'כל יום רביעי בערב', manager: 'האחראי', paper: '1', printed: '37', key_admin: keys.admin, key_helper: keys.helper, key_pizza: keys.pizza, key_claim: CLAIM }).forEach(([key, value]) => put('settings', { key, value }));
@@ -33,7 +35,7 @@ const Trial = (() => {
   async function call(req) { await new Promise(f => setTimeout(f, 60)); const db = load(), res = Core.handle(db, JSON.parse(JSON.stringify(req)), { now: new Date().toISOString(), token: hex }); if (res.changes && res.changes.length) save(db); delete res.changes; return JSON.parse(JSON.stringify(res)); }
   const move = n => { localStorage.setItem(DAYS, String(days() + n)); App.scrollTop = true; App.ui = {}; App.tab = 'home'; App.sub = ''; render(1); flush(true); };
   const wipe = () => { Object.keys(localStorage).filter(k => k.startsWith('nisui:')).forEach(k => localStorage.removeItem(k)); location.hash = ''; location.reload(); };
-  return { call, keys, days, week: () => move(7), wipe };
+  return { call, keys, days, nameOf, week: () => move(7), wipe };
 })();
 /* דף שלם של מקרים, ומתחת לכל כרטיס מה אמור להופיע במסך הסריקה */
 const trialCases = () => { const c5 = Core.code(5); return [
@@ -46,13 +48,13 @@ const trialGuide = [
   ['ילדים שלא במאגר', 'סורקים את 11, 12, 15 ו-16. מופיע ״ילד חדש נוסף למאגר״, והם מסומנים.'], ['הורה רושם מהבית', 'מצלמת הטלפון על הספח של 11. כותבים את השם שעל הכרטיס, חוזרים לניהול, והשם שם.'],
   ['הצוות רושם במקום', '״קליטת כרטיסיות ישנות״, מספר 12: שם, משפחה וכמה חתימות יש בנייר.'], ['כרטיסייה ישנה', 'באותו מסך, מספר 2, עם 8 חתימות. עם הסריקה של הערב יש 9, ובשבוע הבא פיצה.'],
   ['כרטיסים לא תקינים', 'סורקים את 13 (הוחלף), את 14 (בוטל), ספח במקום הכרטיס, וכל ברקוד מרובע אחר. בכל פעם כתוב מה הבעיה. בדף המקרים יש עוד.'], ['שכח כרטיס', 'במסך הסריקה, ״שכח כרטיס״, ובוחרים ילד לפי השם.'],
-  ['הגרלה', 'בפס הצהוב ״להביא 12 ילדים״, ואז מגרילים 4 זוכים וסוגרים את הערב.'], ['כפילות', 'דף הבית, ״כפילות אפשרית״: מאחדים את 3 ו-25, ואז מבטלים.'],
+  ['הגרלה', 'בפס הצהוב ״להביא 12 ילדים״, ואז מגרילים 4 זוכים וסוגרים את הערב.'], ['של מי השובר?', 'בלשונית ״עוד״. את השובר של אביתר מזרחי מחברים לילד שנרשם בכרטיס 11. על ״לוי״ בוחרים ילד, או ״לא יודע עכשיו״.'], ['כפילות', 'דף הבית, ״כפילות אפשרית״: מאחדים את 3 ו-25, ואז מבטלים.'],
   ['פיצה', 'לוחצים ״שבוע קדימה״ בפס הצהוב, פותחים ערב, סורקים את 2 ומחלקים פיצה.'], ['הגרלה גדולה', 'מתקדמים 3 שבועות, ופותחים את ההגרלה הגדולה.'],
   ['תפקידים', 'בפס הצהוב נכנסים בתור עוזר סריקה ובתור אחראי פיצה, ורואים מה כל אחד רואה.'], ['אקסל', 'דוחות, ״ייצוא לאקסל״.']];
 /* הסרגל והכלים */
 const trialTools = () => {
   const admin = AP === 'nihul', s = App.db && openSession();
-  return `<p>הכול כאן בדוי ונשמר רק בטלפון הזה. המערכת האמיתית לא מושפעת.</p><p class="sm mut">התאריך בניסוי: ${day(today())}, ${dmy(today())}</p><div class="list">
+  return `<p>הכול כאן בדוי ונשמר רק בטלפון הזה. המערכת האמיתית לא מושפעת.</p><p class="sm mut">התאריך בניסוי: ${hd(today())}</p><div class="list">
   ${s && isStaff() ? `<button class="li" data-a="trBring">${ic('kids')}<span class="t">להביא 12 ילדים לערב</span></button>` : ''}<button class="li" data-a="trWeek">${ic('cal')}<span class="t">שבוע קדימה</span></button>
   ${admin ? `<button class="li" data-a="trGuide">${ic('check')}<span class="t">מה לנסות, לפי הסדר</span></button>${isAdm() ? `<button class="li" data-a="trPrint">${ic('print')}<span class="t">הדפסת דפי הניסוי</span></button>` : ''}<a class="li" href="../horim/" target="_blank" rel="noopener">${ic('heart')}<span class="t">אפליקציית ההורים</span></a>${[['admin', 'מנהל'], ['helper', 'עוזר סריקה'], ['pizza', 'אחראי פיצה']].filter(r => r[0] !== App.role).map(([r, l]) => `<button class="li" data-a="trRole" data-v="${r}">${ic('gear')}<span class="t">להיכנס בתור ${l}</span></button>`).join('')}` : `<a class="li" href="../nihul/" target="_blank" rel="noopener">${ic('gear')}<span class="t">אפליקציית הניהול</span></a>`}
   <button class="li" data-a="trReset">${ic('undo')}<span class="t">התחלה מחדש</span></button></div><p class="sm mut">הספח של כרטיס ניסוי עובד רק בטלפון הזה, כי אין שרת. מהירות השמירה, התראות ושני טלפונים יחד לא נבדקים כאן.</p>`;
@@ -63,7 +65,7 @@ ACT.trBring = () => { closeSheet(true); const s = openSession(), here = new Set(
 ACT.trRole = d => { closeSheet(true); LS.set('key', Trial.keys[d.v]); location.hash = ''; App.ui = {}; boot(); };
 ACT.trGuide = () => { closeSheet(true); openSheet({ title: 'מה לנסות', html: () => `<ol class="col" style="padding-inline-start:22px">${trialGuide.map(([t, x]) => `<li><b>${t}</b><p>${x}</p></li>`).join('')}</ol>` }); };
 ACT.trPrint = () => {
-  closeSheet(true); const list = Array.from({ length: 16 }, (_, i) => { const n = i < 8 ? i + 1 : i + 22, k = App.db.children.find(x => x.card === String(n)); return { n, name: k ? Core.kidName(k) : '' }; });
+  closeSheet(true); const list = Array.from({ length: 24 }, (_, i) => { const n = i < 16 ? i + 1 : i + 14; return { n, name: Trial.nameOf(n) }; });
   const cases = `<div class="units">${trialCases().map(([n, code, t, want]) => `<div class="u"><div class="c"><div><div class="n">${n}</div><div class="nm">${esc(t)}</div></div>${qr(code, /^\d+$/.test(code))}</div><div class="s" style="grid-template-columns:1fr"><div>אמור להופיע:<br><b>${esc(want)}</b></div></div></div>`).join('')}</div>`;
   const guide = `<div style="padding:16mm 18mm"><h1 style="font-size:11mm">ניסוי מקצה לקצה</h1><ol style="font-size:4.4mm;line-height:1.4;padding-inline-start:9mm;margin-top:7mm;display:grid;gap:3.6mm">${trialGuide.map(([t, x]) => `<li><b>${t}</b><br>${x}</li>`).join('')}</ol></div>`;
   Print.open('דפי ניסוי', [...Print.stubPages(list), cases, guide]);

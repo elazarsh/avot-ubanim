@@ -146,3 +146,4 @@ input.code{text-transform:uppercase;letter-spacing:3px;direction:ltr;text-align:
 #trial{display:flex;background:repeating-linear-gradient(-45deg,#ffc72e 0 14px,#ffb300 14px 28px);color:#161b3d}#trial button{min-height:44px;padding:8px 12px;font:500 15px var(--body);color:inherit}#trial button:first-child{flex:1;text-align:start}#trial button:last-child:not(:first-child){background:#fff;border-bottom:1px solid #c9cff2}
 /* כרטיס ניסוי מסומן, כי הברקוד שלו זהה לזה של הכרטיס האמיתי עם אותו מספר */
 #trial~.pr .u .c{position:relative}#trial~.pr .u .c::after{content:'ניסוי';position:absolute;top:1mm;inset-inline-start:4mm;background:#ffc72e;color:#161b3d;font:500 3.2mm/1 var(--body);padding:.8mm 2mm;border-radius:1mm;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.greg{font:400 max(13px,.5em)/1.2 var(--body);opacity:.8;white-space:nowrap}h1 .greg{display:block;margin-top:5px}
