@@ -366,7 +366,7 @@ var Core = (function () {
     var every = Math.max(1, int(setting(db, 'every'), 10)), cf = from.card, ct = to.card, card = keep === 'to' && ct || !cf ? ct : cf, drop = card === ct ? cf : ct, rec = [];
     var P = function (t, row) {
       var id = String(row[pk(t)]), ex = get(db, t, id), was = ex && Object.assign({}, ex), now = put(db, c, t, row), o = {}, w = {};
-      if (was) TABLES[t].forEach(function (f) { if (was[f] !== now[f]) { o[f] = was[f]; w[f] = now[f]; } }); if (!was || Object.keys(w).length) rec.push([t, id, was ? o : null, w]);
+      if (was) TABLES[t].forEach(function (f) { if (was[f] !== now[f]) { o[f] = was[f]; w[f] = now[f]; } }); else ['done', 'units', 'override', 'tickets'].forEach(function (f) { if (now[f]) w[f] = now[f]; }); if (!was || Object.keys(w).length) rec.push([t, id, was ? o : null, w]);
     };
     db.attendance.filter(function (a) { return a.child_id === from.id && live(a); }).forEach(function (a) {
       var id = a.session_id + '|' + to.id, ex = get(db, 'attendance', id);
@@ -395,13 +395,19 @@ var Core = (function () {
     put(db, c, 'merges', { id: 'mg_' + c.id, a: from.id, b: to.id, data: JSON.stringify(rec), status: 'done', ts: c.ts, by: c.by }); return 'mg_' + c.id;
   }
   act('child.merge', ADM, function (db, d, c) { return { id: merge(db, c, need(db, 'children', d.from), need(db, 'children', d.to), d.card) }; });
-  /* מחזיר רק שדה שעדיין שווה למה שהאיחוד כתב, כדי שסריקה או תיקון מאוחרים לא יידרסו */
+  /* מה נשאר בשדה אחרי ביטול. סכומים וסימונים בספר: מבטלים רק את השינוי שהאיחוד עשה. שדה אחר חוזר רק אם לא השתנה מאז */
+  function before(f, cur, was, now) {
+    if (f === 'done') { var o = unpack(cur), w = unpack(was), z = unpack(now); Object.keys(z).forEach(function (x) { if (!w[x]) delete o[x]; }); Object.keys(w).forEach(function (x) { if (!z[x]) o[x] = 1; }); return pack(o); }
+    if (f === 'opening' || f === 'tickets') return String(Math.max(0, int(cur) - int(now) + int(was)));
+    return String(cur || '') === String(now || '') ? was : cur;
+  }
   act('child.unmerge', ADM, function (db, d, c) {
     var m = need(db, 'merges', d.id), a = get(db, 'children', m.a), b = get(db, 'children', m.b), l; if (m.status !== 'done') fail('האיחוד הזה כבר בוטל');
     if (!a || !b || a.status !== 'merged' || a.merged_into !== b.id || b.status === 'merged' || b.status === 'erased') fail('אי אפשר לבטל, כי הילד אוחד שוב או נמחק'); try { l = JSON.parse(m.data); } catch (e) { fail('אין פרטים לביטול'); }
+    var late = db.merges.slice(db.merges.indexOf(m) + 1).filter(function (x) { return x.status === 'done' && x.b === m.b; })[0]; if (late) fail('קודם מבטלים את האיחוד המאוחר יותר של ' + kidName(b));
     l.reverse().forEach(function (r) {
       var t = r[0], cur = get(db, t, r[1]), row = {}; if (!cur) return; row[pk(t)] = r[1];
-      if (!r[2]) { if (TABLES[t].indexOf('canceled') >= 0) row.canceled = c.ts; else if (t === 'grand_entries') row.tickets = '0'; else if (t === 'progress') { row.units = '0'; row.override = ''; row.done = ''; } } else for (var f in r[3]) if (cur[f] === r[3][f]) row[f] = r[2][f];
+      if (!r[2]) { if (TABLES[t].indexOf('canceled') >= 0) row.canceled = c.ts; else for (var g in r[3]) row[g] = before(g, cur[g], g === 'units' ? '0' : '', r[3][g]); } else for (var f in r[3]) row[f] = before(f, cur[f], r[2][f], r[3][f]);
       put(db, c, t, row);
     });
     put(db, c, 'merges', { id: m.id, status: 'undone' });
