@@ -31,7 +31,7 @@ var Core = (function () {
   var DEFAULTS = {
     program: 'אבות ובנים', every: '10', reward: 'פיצה', winners: '4', grand_winners: '4', raffle_skip: '0',
     when: '', announcement: '', manager: '', manager_phone: '', pay_link: '', pay_name: 'פייבוקס',
-    donate_text: '', goal: '0', show_goal: '0', grades: 'גן,א,ב,ג,ד,ה,ו,ז,ח', parent_progress: '1', join_open: '1', auto_card: '1', paper: '0', pre_from: '501', topics: 'תזכורת לפני המפגש,אירועים מיוחדים,פרסים והגרלות', push_pub: ''
+    donate_text: '', goal: '0', show_goal: '0', grades: 'גן,א,ב,ג,ד,ה,ו,ז,ח', parent_progress: '1', join_open: '1', auto_card: '1', paper: '0', printed: '0', pre_from: '501', topics: 'תזכורת לפני המפגש,אירועים מיוחדים,פרסים והגרלות', push_pub: ''
   };
   var PUBLIC = ['program', 'every', 'reward', 'when', 'announcement', 'manager', 'manager_phone', 'pay_link', 'pay_name',
     'donate_text', 'grades', 'parent_progress', 'join_open', 'topics', 'push_pub'];
@@ -63,6 +63,14 @@ var Core = (function () {
     var n = int(m[1]);
     return n && pad((n * 37 + 11) % 97, 2) === m[2] ? n : 0;
   }
+  /* למה ברקוד שנקרא לא נקלט: ספח של הורים, ספרות ביקורת שגויות, או משהו שלא שלנו */
+  function readCode(s) {
+    var t = String(s || '').trim(), n = decode(t), m; if (n) return { n: n };
+    m = /#c=(\d{1,4})-[A-Za-z0-9]{6}$/.exec(t); if (m) return { bad: 'stub', n: int(m[1]) };
+    return { bad: /^61\d{6}$/.test(t) ? 'broken' : 'foreign' };
+  }
+  /* מספר גבוה מכל מה שהודפס. בדיקת סבירות במכשיר הסורק: השרת לא דוחה, כדי שסימון בלי קליטה לא יימחק */
+  function unprinted(db, n) { var p = int(setting(db, 'printed')); return p > 0 && int(n) > p; }
 
   /* ---------- קוד הספח: מוכיח שההורה מחזיק את הכרטיס. נגזר מסוד, ולכן לא נשמר ולא משתנה בהדפסה חוזרת ---------- */
   function sha256(bytes) {
@@ -123,7 +131,7 @@ var Core = (function () {
     var c = get(db, 'cards', n);
     if (!c) return { state: 'free' };
     var k = get(db, 'children', c.child_id);
-    return { state: c.status === 'replaced' ? 'replaced' : 'ok', child: k, card: c };
+    return { state: c.status === 'replaced' ? 'replaced' : !k || k.status === 'erased' ? 'void' : 'ok', child: k, card: c };
   }
   function assignCard(db, c, child, wanted) {
     var n = wanted ? int(wanted) : nextCard(db);
@@ -333,7 +341,7 @@ var Core = (function () {
     if (s.status === 'canceled') fail('הערב בוטל');
     var id = s.id + '|' + k.id, ex = get(db, 'attendance', id);
     if (ex && live(ex)) return { dup: true };
-    if (k.status === 'merged') fail('הכרטיס אוחד עם ילד אחר');
+    if (k.status === 'merged') fail('הכרטיס אוחד עם ילד אחר'); if (k.status === 'erased') fail('הכרטיס מבוטל');
     if (k.status === 'inactive') put(db, c, 'children', { id: k.id, status: 'active' }); /* ילד שחזר */
     put(db, c, 'attendance', { id: id, session_id: s.id, child_id: k.id, ts: c.ts, method: clean(d.method, 12) || 'scan', by: c.by, canceled: '' });
     return {};
@@ -342,7 +350,7 @@ var Core = (function () {
   act('card.scan', STAFF, function (db, d, c) {
     var s = need(db, 'sessions', d.session_id, 'הערב לא נמצא'), n = int(d.card), r, created = false;
     if (s.status === 'canceled') fail('הערב בוטל'); if (n < 1 || n > 9999) fail('מספר כרטיס לא תקין');
-    r = childByCard(db, n); if (r.state === 'replaced') fail('כרטיס ' + n + ' הוחלף');
+    r = childByCard(db, n); if (r.state === 'replaced') fail('כרטיס ' + n + ' הוחלף'); if (r.state === 'void') fail('כרטיס ' + n + ' מבוטל');
     if (r.state === 'free') {
       if (setting(db, 'auto_card') !== '1') fail('הכרטיס לא רשום');
       r.child = put(db, c, 'children', { id: 'k_' + n, family_id: '', first: '', last: '', grade: '', card: String(n), opening: '0', joined: s.date, status: 'active', created: c.ts });
@@ -758,6 +766,7 @@ var Core = (function () {
       if (k === 'every') v = String(Math.max(1, Math.min(100, int(v, 10))));
       if (k === 'winners' || k === 'grand_winners') v = String(Math.max(1, Math.min(20, int(v, 4))));
       if (k === 'manager_phone') v = phone(v);
+      if (k === 'printed') v = String(Math.max(0, Math.min(9999, int(v))));
       put(db, c, 'settings', { key: k, value: v });
     });
   });
@@ -901,6 +910,6 @@ var Core = (function () {
 
   return { TABLES: TABLES, DEFAULTS: DEFAULTS, KEYS: KEYS, empty: empty, get: get, put: put, setting: setting, run: run, handle: handle, auth: auth, view: view, stats: stats, bookReport: bookReport,
     plan: plan, span: span, spanItems: spanItems, spanLabel: spanLabel, chunk: chunk, pack: pack, unpack: unpack, nextStudy: nextStudy, books: cat, heb: heb,
-    present: present, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, nextGrand: nextGrand, childByCard: childByCard, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
+    present: present, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, nextGrand: nextGrand, childByCard: childByCard, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

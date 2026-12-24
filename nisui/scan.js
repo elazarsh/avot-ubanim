@@ -4,7 +4,7 @@ const Scan = {
   on: false, seen: new Map(), fresh: 0, last: null, marks: [], pad: '',
   async open() {
     const s = openSession(); if (!s) return toast('קודם פותחים ערב', { err: 1 });
-    this.on = true; this.last = null; this.ask = 0; this.fresh = 0; this.marks = []; this.seen.clear(); this.padOn = false; this.pad = ''; tone(1, .01, 0, 'sine', .001);
+    this.on = true; this.last = null; this.ask = 0; this.fresh = 0; this.marks = []; this.seen.clear(); this.bads = new Map(); this.good = 0; this.padOn = false; this.pad = ''; tone(1, .01, 0, 'sine', .001);
     const e = this.el = document.createElement('div'); e.className = 'scan'; e.innerHTML = `<div class="hd"><button class="x" data-a="scanClose" aria-label="סיום סריקה">${ic('x')}</button><div style="text-align:center"><b id="scN"></b><div class="sm" id="scT"></div></div><button class="x hide" id="scL" data-a="scanTorch" aria-label="פנס">${ic('torch')}</button><span id="scS" style="width:44px"></span></div><div class="view"><video playsinline muted></video><div class="fr"></div><div class="empty hide" id="scE" style="position:absolute;inset:0;display:grid;place-content:center;gap:12px;color:#fff"></div></div><div class="ft"></div>`;
     document.body.append(e); this.paint();
     if (DEMO) return Sim.start($('.view', e));
@@ -30,11 +30,18 @@ const Scan = {
     return async v => { const k = Math.min(1, 1440 / Math.max(v.videoWidth, v.videoHeight)); c.width = v.videoWidth * k; c.height = v.videoHeight * k; g.drawImage(v, 0, 0, c.width, c.height);
       return (await ZXingWASM.readBarcodes(g.getImageData(0, 0, c.width, c.height), { formats: ['QRCode'], maxNumberOfSymbols: 16, tryHarder: true, tryInvert: false, tryDownscale: true })).filter(r => r.isValid).map(r => r.text); };
   },
-  code(txt) { const n = Core.decode(txt); if (!n) return; const t = Date.now(), p = this.seen.get(n) || 0; this.seen.set(n, t); if (t - p < 4000) return; this.mark(n, 'scan'); },
+  code(txt) { const r = Core.readCode(txt), n = r.n, t = Date.now(); if (r.bad) return this.wrong(txt, r, t); this.good = t; const p = this.seen.get(n) || 0; this.seen.set(n, t); if (t - p < 4000) return; this.mark(n, 'scan'); },
+  /* לכרטיס שהספח עוד מחובר אליו יש שני ברקודים, ולכן מזהירים רק כשלא נקרא כרטיס תקין באותו זמן */
+  wrong(txt, r, t) {
+    const w = this.bads.get(txt) || { said: 0, last: 0 }; if (t - w.last > 1000) w.from = t; w.last = t; this.bads.set(txt, w); if (t - w.from < 700 || t - this.good < 1500 || t - w.said < 6000) return; w.said = t; fx.bad();
+    if (r.bad === 'stub') this.say('bad', r.n, 'זה הספח להורים', 'סורקים את הברקוד הגדול שעל הכרטיס'); else if (r.bad === 'broken') this.say('bad', '!', 'הברקוד משובש', 'לוחצים ״לפי מספר״ ומקלידים את מה שכתוב על הכרטיס'); else this.say('bad', '!', 'זה לא כרטיס של התוכנית', 'הברקוד לא שלנו, ואף אחד לא סומן');
+  },
   mark(n, method) {
     const s = openSession(); if (!s) return; const r = Core.childByCard(App.db, n), k = r.child;
     if (r.state === 'free' && method === 'number' && this.ask !== n) { this.ask = n; this.pad = String(n); fx.bad(); return this.say('bad', n, 'המספר לא מוכר', 'כרטיס חדש? לוחצים שוב על האישור'); }
+    if (r.state === 'free' && method === 'scan' && Core.unprinted(App.db, n)) { fx.bad(); return this.say('bad', n, 'הכרטיס לא הודפס אצלנו', 'אף אחד לא סומן. אם הוא אמיתי, לוחצים ״לפי מספר״ ומקלידים'); }
     const fresh = r.state === 'free'; this.ask = 0;
+    if (r.state === 'void' || (r.state === 'replaced' && (!k || k.status === 'erased'))) { fx.bad(); return this.say('bad', n, 'הכרטיס מבוטל', 'נותנים לילד כרטיס חדש'); }
     if (r.state === 'replaced') { fx.bad(); return this.say('bad', n, 'כרטיס ישן של ' + Core.kidName(k), 'הכרטיס החדש שלו: ' + k.card); }
     const o = act('card.scan', { session_id: s.id, card: n, method }, { quiet: 1 }); if (!o) return; const k2 = kid(o.child_id); if (fresh) { this.marks.push(k2.id); fx.ok(); App.dirty = true; return this.fresh++, this.say('new', n, 'ילד חדש נוסף למאגר', 'מסומן. להגיד להורה לתת לו שם באפליקציה'); }
     const x = st().by.get(k.id), pz = !o.dup && filled(x), nr = nearly(x);
@@ -48,7 +55,7 @@ const Scan = {
     $('#scN').textContent = n; $('#scT').textContent = 'הגיעו הערב' + (this.fresh ? ', ' + plural(this.fresh, 'אחד חדש', 'חדשים') : '');
     const l = this.last, p = this.pad && Core.childByCard(App.db, this.pad);
     $('.ft', this.el).innerHTML = `<div class="last ${l ? l.c : ''}" role="status">${l ? `<span class="num">${esc(l.n)}</span><div><b>${esc(l.a)}</b><span class="sm">${esc(l.b)}</span></div>` : '<span>עוברים לאט מעל הכרטיסים, בגובה 40 ס״מ בערך. חשוך? עוצרים לרגע מעל כל זוג</span>'}</div>
-    ${tonightStrip()}${this.padOn ? `<div class="last"><span class="num">${esc(this.pad || '־')}</span><b>${p ? esc(p.state === 'free' ? 'כרטיס חדש' : Core.kidName(p.child)) : 'הקלדת מספר'}</b></div><div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => `<button data-a="padKey" data-v="${d}">${d}</button>`).join('')}<button data-a="padKey" data-v="del" aria-label="מחיקה">${ic('x')}</button><button data-a="padKey" data-v="0">0</button><button data-a="padGo" style="background:var(--sun);color:var(--sunInk)" aria-label="סימון">${ic('check')}</button></div>` : ''}
+    ${tonightStrip()}${this.padOn ? `<div class="last"><span class="num">${esc(this.pad || '־')}</span><b>${p ? esc(p.state === 'free' ? 'כרטיס חדש' : p.child && p.state !== 'void' ? Core.kidName(p.child) : 'כרטיס מבוטל') : 'הקלדת מספר'}</b></div><div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => `<button data-a="padKey" data-v="${d}">${d}</button>`).join('')}<button data-a="padKey" data-v="del" aria-label="מחיקה">${ic('x')}</button><button data-a="padKey" data-v="0">0</button><button data-a="padGo" style="background:var(--sun);color:var(--sunInk)" aria-label="סימון">${ic('check')}</button></div>` : ''}
     <div class="row wrap"><button class="btn y s" data-a="forgot">${ic('search')}שכח כרטיס</button><button class="btn g s" data-a="padToggle">${ic('pad')}${this.padOn ? 'הסתרת מקלדת' : 'לפי מספר'}</button><button class="btn g s" data-a="scanUndo" ${this.marks.length ? '' : 'disabled'}>${ic('undo')}ביטול אחרון</button></div>`;
   },
   close() { if (!this.on) return; this.on = false; this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; this.wake?.release?.().catch(() => { }); Sim.stop(); this.el.remove(); render(1); }
