@@ -342,9 +342,11 @@ var Core = (function () {
   function present(db, sessionId) {
     return db.attendance.filter(function (a) { return a.session_id === sessionId && live(a); }).sort(function (a, b) { return a.ts < b.ts ? -1 : 1; });
   }
+  /* ההגרלה הגדולה של אותו ערב, או null. עד שנפתחה קובע התאריך שלה, ואחרי זה היום שבו נפתחה בפועל. בערב כזה אין הגרלה רגילה */
+  function grandOn(db, s) { return s && db.grands.filter(function (g) { return g.status !== 'canceled' && (g.opened ? String(g.opened).slice(0, 10) : g.date) === s.date; })[0] || null; }
   function raffle(db, sessionId, skip) {
     if (skip == null) skip = int(setting(db, 'raffle_skip'));
-    var out = {}, s = need(db, 'sessions', sessionId);
+    var out = {}, s = need(db, 'sessions', sessionId); if (grandOn(db, s)) return [];
     db.draws.forEach(function (d) { if (d.session_id === sessionId) out[d.child_id] = 1; }); /* גם זוכה שבוטל כי לא היה בחדר */
     if (skip > 0) {
       var prev = db.sessions.filter(function (x) { return x.status !== 'canceled' && x.id !== s.id && x.date <= s.date; }).sort(function (a, b) { return a.date < b.date ? 1 : -1; }).slice(0, skip).map(function (x) { return x.id; });
@@ -733,6 +735,7 @@ var Core = (function () {
     var id = 'd_' + c.id; if (get(db, 'draws', id)) return;
     var a = get(db, 'attendance', d.session_id + '|' + d.child_id);
     if (!a || !live(a)) fail('הילד לא מסומן כנוכח');
+    var g = grandOn(db, get(db, 'sessions', d.session_id)); if (g && !(g.opened && c.ts < g.opened)) fail('הערב ההגרלה הגדולה, ולכן אין הגרלה רגילה');
     if (db.draws.some(function (x) { return x.session_id === d.session_id && x.child_id === d.child_id && live(x); })) fail('הילד כבר זכה הערב');
     put(db, c, 'draws', { id: id, session_id: d.session_id, child_id: d.child_id, prize: clean(d.prize), ts: c.ts, by: c.by, canceled: '' });
   });
@@ -933,6 +936,7 @@ var Core = (function () {
       v.db = empty(); v.db.settings = db.settings.filter(function (s) { return KEYS.concat(SECRETS).indexOf(s.key) < 0; });
       v.db.children = db.children.filter(function (k) { return k.status !== 'erased' && k.status !== 'merged'; }).map(function (k) { var r = pick(k, TABLES.children); r.family_id = r.grade = r.grade_on = r.sex = ''; return r; });
       ['cards', 'books', 'sessions', 'attendance', 'draws', 'pizzas'].forEach(function (t2) { v.db[t2] = db[t2]; });
+      v.db.grands = db.grands.map(function (g, i) { return { id: String(i), date: g.date, prizes: '', status: g.status, opened: g.opened, closed: '', by: '' }; }); /* רק מתי, כדי שלא יוצע לו להגריל */
       return v;
     }
     st = stats(db);
@@ -989,7 +993,7 @@ var Core = (function () {
   var HOW = { scan: 'סריקה', number: 'מספר כרטיס', tap: 'בחירה ברשימה', forgot: 'שכח כרטיס', manual: 'תיקון ידני', new: 'רישום חדש', parent: 'פניית הורה' };
   function bi(db, day) {
     var st = stats(db), T = {}, bookName = function (id) { var b = get(db, 'books', id); return b ? b.name : ''; }, WHO = ['מספר כרטיס', 'ילד', 'כיתה', 'בן או בת', 'משפחה'];
-    var who = function (k, at) { var f = get(db, 'families', k.family_id); return [+k.card, kidName(k), gradeOf(k, at), k.sex === 'f' ? 'בת' : k.sex === 'm' ? 'בן' : '', f ? f.name : '']; };
+    var who = function (k, at) { var f = get(db, 'families', k.family_id); return [+k.card, kidName(k), gradeOf(k, at) || 'לא ידוע', k.sex === 'f' ? 'בת' : k.sex === 'm' ? 'בן' : 'לא ידוע', f ? f.name : 'לא מחובר']; };
     T['BI נוכחות'] = [['תאריך', 'שנה', 'חודש', 'ספר', 'נושא'].concat(WHO, ['אופן סימון', 'נוכחות'])];
     st.sessions.forEach(function (s) { present(db, s.id).forEach(function (a) { var k = get(db, 'children', a.child_id); if (k) T['BI נוכחות'].push([s.date, +s.date.slice(0, 4), +s.date.slice(5, 7), bookName(s.book_id), s.topic].concat(who(k, s.date), [HOW[a.method] || a.method, 1])); }); });
     T['BI ילדים'] = [WHO.concat(['סטטוס', 'הצטרף', 'סך חתימות', 'מפגשים במערכת', 'פיצות שהגיעו', 'פיצות שניתנו', 'פיצות ממתינות', 'זכיות בהגרלה', 'כרטיסים להגרלה הגדולה', 'כרטיסיות מלאות לפני המערכת'])];
@@ -1008,6 +1012,6 @@ var Core = (function () {
 
   return { TABLES: TABLES, DEFAULTS: DEFAULTS, ABOUT: ABOUT, KEYS: KEYS, empty: empty, get: get, put: put, setting: setting, run: run, handle: handle, auth: auth, view: view, stats: stats, bookReport: bookReport,
     plan: plan, span: span, spanItems: spanItems, spanLabel: spanLabel, chunk: chunk, pack: pack, unpack: unpack, nextStudy: nextStudy, books: cat, heb: heb,
-    present: present, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, nextGrand: nextGrand, childByCard: childByCard, family: family, road: road, levels: levels, values: values, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, splitName: splitName, find: find, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
+    present: present, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, grandOn: grandOn, nextGrand: nextGrand, childByCard: childByCard, family: family, road: road, levels: levels, values: values, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, splitName: splitName, find: find, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

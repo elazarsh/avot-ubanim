@@ -1,5 +1,33 @@
 /* scan.js — סריקה רציפה: כמה כרטיסים בפריים אחד, בלי ללחוץ. מנוע מובנה באנדרואיד, ZXing בשאר */
 'use strict';
+/* חידוד תמונה שיצאה ממוקד: מסנן וינר למטושטש בצורת עיגול, כמו שעדשה מטשטשת מקרוב. ריבוע 256 על 256, ארבעה רדיוסים */
+const Sharp = {
+  N: 256, R: [3, 4.2, 5.6, 7.2],
+  fft(re, im, inv) {
+    const N = this.N, { cos, sin, rev } = this.t; const line = (o, st) => {
+      for (let i = 0; i < N; i++) { const j = rev[i]; if (j > i) { const a = o + i * st, b = o + j * st; let t = re[a]; re[a] = re[b]; re[b] = t; t = im[a]; im[a] = im[b]; im[b] = t; } }
+      for (let s = 2; s <= N; s <<= 1) { const h = s >> 1, q = N / s; for (let i = 0; i < N; i += s) for (let k = 0; k < h; k++) { const wr = cos[k * q], wi = inv ? sin[k * q] : -sin[k * q], a = o + (i + k) * st, b = a + h * st, xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr; re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi; } }
+    }; for (let y = 0; y < N; y++) line(y * N, 1); for (let x = 0; x < N; x++) line(x, N);
+  },
+  init() {
+    const N = this.N; this.t = { cos: new Float64Array(N / 2), sin: new Float64Array(N / 2), rev: new Uint16Array(N) }; for (let i = 0; i < N / 2; i++) { this.t.cos[i] = Math.cos(2 * Math.PI * i / N); this.t.sin[i] = Math.sin(2 * Math.PI * i / N); } for (let i = 0; i < N; i++) { let r = 0; for (let b = 1, c = N >> 1; b < N; b <<= 1, c >>= 1) if (i & b) r |= c; this.t.rev[i] = r; }
+    /* עיגול סימטרי: הספקטרום שלו ממשי. מנכים גם את הצל, תדרים נמוכים מאוד */
+    this.W = this.R.map(r => { const re = new Float32Array(N * N), im = new Float32Array(N * N), q = Math.ceil(r); let s = 0; for (let y = -q; y <= q; y++) for (let x = -q; x <= q; x++) { const v = Math.min(1, Math.max(0, r + .5 - Math.hypot(x, y))); re[((y + N) % N) * N + (x + N) % N] = v; s += v; } this.fft(re, im);
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = y * N + x, h = re[i] / s, u = Math.min(x, N - x), w = Math.min(y, N - y); re[i] = h / (h * h + .01) * (1 - Math.exp(-(u * u + w * w) / 5)); } return re; });
+  },
+  /* אפור 256x256 ← ארבע תמונות מחודדות. שתיים בכל היפוך, אחת בחלק הממשי ואחת במדומה */
+  run(px) {
+    if (!this.W) this.init(); const N = this.N, M = N * N, re = Float32Array.from(px), im = new Float32Array(M), out = []; let m = 0; for (let i = 0; i < M; i++) m += re[i]; m /= M; for (let i = 0; i < M; i++) re[i] -= m; this.fft(re, im);
+    for (let p = 0; p < this.R.length; p += 2) { const A = this.W[p], B = this.W[p + 1], a = new Float32Array(M), b = new Float32Array(M); for (let i = 0; i < M; i++) { a[i] = re[i] * A[i] - im[i] * B[i]; b[i] = im[i] * A[i] + re[i] * B[i]; } this.fft(a, b, 1); for (const v of [a, b]) { let s = 0; for (let i = 0; i < M; i++) s += v[i] * v[i]; s = 52 / (Math.sqrt(s / M) || 1); const o = new Uint8ClampedArray(M); for (let i = 0; i < M; i++) o[i] = 128 + v[i] * s; out.push(o); } }
+    return out;
+  },
+  gray(d) { const o = new Uint8ClampedArray(d.length / 4); for (let i = 0; i < o.length; i++) o[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 151 + d[i * 4 + 2] * 28) >> 8; return o; },
+  /* יש ניגודיות של שחור על לבן, אבל אין אף קצה חד: התמונה לא ממוקדת */
+  look(px) {
+    const N = this.N, h = new Uint32Array(256), e = new Uint32Array(256); let m = 0; for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) { const i = y * N + x; h[px[i]]++; m += px[i]; e[Math.max(Math.abs(px[i + 1] - px[i - 1]), Math.abs(px[i + N] - px[i - N])) >> 1]++; }
+    const n = (N - 2) ** 2, at = (a, p) => { let s = 0; for (let i = 0; i < 256; i++) if ((s += a[i]) >= n * p) return i; return 255; }, range = at(h, .98) - at(h, .02); return { mean: m / n, range, edge: at(e, .995) / (range || 1), blur: range > 70 && at(e, .995) / range < .2 };
+  }
+};
 const Scan = {
   on: false, seen: new Map(), fresh: 0, last: null, marks: [], pad: '',
   async open() {
@@ -28,12 +56,36 @@ const Scan = {
     const W = v.videoWidth, H = v.videoHeight, f = v.parentElement?.querySelector('.fr'); if (!f || !W || !H) return [0, 0, W, H]; const r = v.getBoundingClientRect(), q = f.getBoundingClientRect(), k = Math.max(r.width / W, r.height / H), x0 = r.left + (r.width - W * k) / 2, y0 = r.top + (r.height - H * k) / 2;
     const x = Math.max(0, (q.left - x0) / k), y = Math.max(0, (q.top - y0) / k), w = Math.min(W, (q.right - x0) / k) - x, h = Math.min(H, (q.bottom - y0) / k) - y; return w > 0 && h > 0 ? [x, y, w, h].map(Math.round) : [0, 0, W, H];
   },
-  async engine() {
-    const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }), cut = v => { const [x, y, w, h] = this.area(v), k = Math.min(1, 1440 / Math.max(w, h)); c.width = Math.round(w * k); c.height = Math.round(h * k); g.drawImage(v, x, y, w, h, 0, 0, c.width, c.height); return c; };
-    try { if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('qr_code')) { const d = new BarcodeDetector({ formats: ['qr_code'] }); this.kind = 'native'; return async v => (await d.detect(cut(v))).map(x => x.rawValue); } } catch { }
-    this.kind = 'zxing'; ZXingWASM.prepareZXingModule({ overrides: { locateFile: f => f.endsWith('.wasm') ? ROOT + 'vendor/zxing_reader.wasm' : f } });
-    return async v => { cut(v); return (await ZXingWASM.readBarcodes(g.getImageData(0, 0, c.width, c.height), { formats: ['QRCode'], maxNumberOfSymbols: 16, tryHarder: true, tryInvert: false, tryDownscale: true })).filter(r => r.isValid).map(r => r.text); };
+  /* שלושה שלבים: קריאה רגילה בכל פריים. ברקוד שנראה ולא נקרא מקבל ניקוי רעש ואז חידוד. ואם גם זה לא עזר, הכוונה קצרה על המסך.
+     כמה כרטיסים יחד מבלבלים את המנוע, ולפעמים אחד מהם לא נקרא באף פריים. לכן מה שנקרא נמחק מהתמונה וקוראים שוב, והגודל מתחלף מפריים לפריים
+     small: מחפשים את הברקוד הקטן של הספח, ולא את הגדול שלידו */
+  async engine(small) {
+    const mk = () => { const c = document.createElement('canvas'); return [c, c.getContext('2d', { willReadFrequently: true })]; }, [c, g] = mk(), [c2, g2] = mk(); c2.width = c2.height = Sharp.N;
+    const cut = (v, z) => { const [x, y, w, h] = this.area(v), k = z * Math.min(1, 1440 / Math.max(w, h)); c.width = Math.round(w * k); c.height = Math.round(h * k); g.drawImage(v, x, y, w, h, 0, 0, c.width, c.height); };
+    const pts = q => [q.topLeft, q.topRight, q.bottomRight, q.bottomLeft], side = p => Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y), mid = (p, k) => p.reduce((s, q) => s + q[k], 0) / 4, wipe = l => l.forEach(({ p }) => { const x = mid(p, 'x'), y = mid(p, 'y'); g.fillStyle = '#ccc'; g.beginPath(); p.forEach(q => g.lineTo(x + (q.x - x) * 1.12, y + (q.y - y) * 1.12)); g.fill(); });
+    let zx; const zxing = async (img, o) => { if (!zx) { zx = 1; ZXingWASM.prepareZXingModule({ overrides: { locateFile: f => f.endsWith('.wasm') ? ROOT + 'vendor/zxing_reader.wasm' : f } }); } return ZXingWASM.readBarcodes(img, { formats: ['QRCode'], maxNumberOfSymbols: 16, tryHarder: true, tryInvert: false, tryDownscale: true, ...o }); }, whole = () => g.getImageData(0, 0, c.width, c.height);
+    let read = async () => (await zxing(whole())).filter(r => r.isValid).map(r => ({ t: r.text, p: pts(r.position) })); this.kind = 'zxing';
+    try { if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('qr_code')) { const d = new BarcodeDetector({ formats: ['qr_code'] }); this.kind = 'native'; read = async () => (await d.detect(c)).map(x => ({ t: x.rawValue, p: x.cornerPoints })); } } catch { }
+    const sharpen = async (cx, cy, s) => {
+      s = Math.min(s, c.width, c.height); const N = Sharp.N, x = Math.min(c.width - s, Math.max(0, cx - s / 2)), y = Math.min(c.height - s, Math.max(0, cy - s / 2)); g2.imageSmoothingQuality = 'high'; g2.drawImage(c, x, y, s, s, 0, 0, N, N); const im = g2.getImageData(0, 0, N, N), px = Sharp.gray(im.data);
+      for (const o of Sharp.run(px)) { for (let i = 0; i < o.length; i++) im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = o[i]; const r = (await zxing(im)).filter(r => r.isValid).map(r => r.text); if (r.length) return r; } return [];
+    };
+    let good = performance.now(), next = 0, stuck = 0, turn = 0;
+    const help = async (v, big) => {
+      const all = (await zxing(whole(), { tryDenoise: true, returnErrors: true })).filter(r => r.position).map(r => ({ ok: r.isValid, t: r.text, p: pts(r.position) })), out = all.filter(r => r.ok).map(r => r.t); big = Math.max(big, ...all.filter(r => r.ok).map(r => side(r.p)));
+      const miss = all.filter(r => !r.ok && side(r.p) > 50 && (small || side(r.p) > big * .7)).sort((a, b) => side(b.p) - side(a.p)).slice(0, 2); for (const r of miss) out.push(...await sharpen(mid(r.p, 'x'), mid(r.p, 'y'), side(r.p) * (small ? 1.6 : 1.9)));
+      if (out.length || big) return out; if (!miss.length) out.push(...await sharpen(c.width / 2, c.height / 2, 1e9)); if (out.length) return out;
+      /* לא נקרא: מה להגיד */
+      const N = Sharp.N; g2.drawImage(c, 0, 0, N, N); const q = Sharp.look(Sharp.gray(g2.getImageData(0, 0, N, N).data)), s = miss.length ? side(miss[0].p) / Math.min(c.width, c.height) : 0;
+      const t = q.mean < 38 ? 'חשוך כאן. ' + (this.on && this.stream?.getVideoTracks()[0].getCapabilities?.().torch ? 'למעלה יש פנס' : 'צריך עוד אור') : s && s < .13 ? 'רחוק מדי. להתקרב קצת' : s > .5 || q.blur ? 'לא ממוקד. להרחיק קצת את הטלפון' : s ? 'להחזיק רגע בלי לזוז, או להרחיק קצת' : '';
+      if (!t) stuck = 0; else if (!stuck) stuck = performance.now(); else if (performance.now() - stuck > 900) this.tip(v, t); if (!t) this.tip(v, ''); return out;
+    };
+    return async v => {
+      cut(v, turn++ % 2 ? .75 : 1); const got = await read(); if (got.length) { wipe(got); const more = await read(); wipe(more); got.push(...more); } const t = performance.now(), r = new Set(got.map(x => x.t)); if (r.size) { good = t; stuck = 0; this.tip(v, ''); }
+      if (t > next && (r.size || t - good > 350)) { try { const x = await help(v, Math.max(0, ...got.map(x => side(x.p)))); if (x.length) { x.forEach(q => r.add(q)); good = performance.now(); stuck = 0; this.tip(v, ''); } } catch (e) { this.err = e; } const n = performance.now(); next = n + Math.max(r.size ? 450 : 120, 3 * (n - t)); } return [...r];
+    };
   },
+  tip(v, t) { const w = v.closest('.view'); if (!w) return; let e = $('.tip', w); if (!e) { if (!t) return; e = document.createElement('div'); e.className = 'tip'; e.setAttribute('role', 'status'); w.append(e); } if (e.textContent !== t) e.textContent = t; },
   code(txt) { const r = Core.readCode(txt), n = r.n, t = Date.now(); if (r.bad) return this.wrong(txt, r, t); this.good = t; const p = this.seen.get(n) || 0; this.seen.set(n, t); if (t - p < 4000) return; this.mark(n, 'scan'); },
   /* לכרטיס שהספח עוד מחובר אליו יש שני ברקודים, ולכן מזהירים רק כשלא נקרא כרטיס תקין באותו זמן */
   wrong(txt, r, t) {
@@ -106,6 +158,6 @@ const Raffle = {
   },
   close() { if (!this.on) return; this.on = false; document.fullscreenElement && document.exitFullscreen().catch(() => { }); this.el.remove(); render(1); }
 };
-ACT.raffle = () => Raffle.open(); ACT.rafClose = () => Raffle.close(); ACT.rafGo = () => Raffle.go(); ACT.rafSkip = () => { Raffle.skip = Raffle.skip ? 0 : 1; Raffle.paint(); };
+ACT.raffle = () => { const g = Core.grandOn(App.db, openSession() || st().sessions.at(-1)); if (!g) return Raffle.open(); if (isAdm()) return ACT.tab({ v: 'more', sub: 'grand' }); toast('הערב ההגרלה הגדולה, במקום ההגרלה הרגילה. המנהל עורך אותה'); }; ACT.rafClose = () => Raffle.close(); ACT.rafGo = () => Raffle.go(); ACT.rafSkip = () => { Raffle.skip = Raffle.skip ? 0 : 1; Raffle.paint(); };
 ACT.rafVoid = d => { act(Raffle.g ? 'grand.void' : 'draw.void', { id: d.v }, { quiet: 1 }); Raffle.cur = null; Raffle.paint(); };
 ACT.grandDone = () => { if (act('grand.close', { id: Raffle.g }, { now: 1 })) { Raffle.close(); toast('ההגרלה הסתיימה ונשמרה'); } };
