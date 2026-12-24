@@ -1011,11 +1011,13 @@ var Core = (function () {
       if (s.status === 'open' || !inR(s.date) || (o.book && s.book_id !== o.book)) return; var l = present(db, s.id);
       [at(key(s.date, s.id)), all].forEach(function (r) { r.nights++; r.sum += l.length; r.max = Math.max(r.max, l.length); if (!r.from || s.date < r.from) r.from = s.date; if (s.date > r.to) r.to = s.date; l.forEach(function (a) { r.who[a.child_id] = s.date; }); });
     });
-    var add = function (d, f) { if (!inR(d) || o.by === 's') return; var k = key(d); [by[k], all].forEach(function (r) { if (r) r[f]++; }); };
+    /* full: גם חודש שהיו בו רק כסף, פיצה או ילד חדש, בלי ערב סגור */
+    var add = function (d, f) { if (!inR(d) || o.by === 's') return; var k = key(d); if (o.full) at(k); [by[k], all].forEach(function (r) { if (r) r[f]++; }); };
     if (!o.book) { db.children.forEach(function (k) { if (k.status !== 'erased' && k.status !== 'merged') add(k.joined, 'fresh'); }); db.pizzas.forEach(function (p) { if (live(p)) add(String(p.ts).slice(0, 10), 'pizzas'); }); }
     db.draws.forEach(function (d) { var s = live(d) && get(db, 'sessions', d.session_id); if (s && (!o.book || s.book_id === o.book)) add(s.date, 'wins'); });
+    if (o.full) db.donations.filter(function (d) { return d.status === 'confirmed'; }).concat(db.expenses.filter(live)).forEach(function (x) { if (x.date) at(key(String(x.date))); });
     var end = function (r) { var ids = Object.keys(r.who), g = {}; r.nograde = 0; ids.forEach(function (id) { var k = get(db, 'children', id), x = k && gradeOf(k, r.who[id]); if (x) g[x] = (g[x] || 0) + 1; else r.nograde++; }); r.grades = g; r.kids = ids.length; r.avg = r.nights ? Math.round(r.sum / r.nights) : 0; delete r.who; delete r.sum; return r; };
-    return { rows: Object.keys(by).map(function (k) { return end(by[k]); }).sort(function (a, b) { return a.from < b.from ? -1 : 1; }), all: end(all) };
+    return { rows: Object.keys(by).map(function (k) { return end(by[k]); }).sort(function (a, b) { return (a.from || a.key) < (b.from || b.key) ? -1 : 1; }), all: end(all) };
   }
 
   function bi(db, day) {
@@ -1031,7 +1033,7 @@ var Core = (function () {
     st.sessions.forEach(function (s) { T['BI מפגשים'].push([s.date, bookName(s.book_id), s.topic, present(db, s.id).length, db.children.filter(function (k) { return k.joined === s.date; }).length, db.draws.filter(function (d) { return d.session_id === s.id && live(d); }).map(function (d) { return kidName(get(db, 'children', d.child_id)); }).join(', '), s.status === 'open' ? 'פתוח' : 'סגור']); });
     T['BI חודשים'] = [['חודש', 'שנת לימוד', 'ערבים', 'ממוצע לערב', 'הערב הגדול', 'ילדים שונים', 'ילדים חדשים', 'בלי כיתה', 'פיצות', 'זכיות בהגרלה', 'תרומות שהתקבלו', 'הוצאות']];
     var sumIn = function (l, ok, m) { return l.reduce(function (n, x) { return ok(x) && String(x.date).slice(0, 7) === m ? n + (+x.amount || 0) : n; }, 0); };
-    trend(db, st, { by: 'm' }).rows.forEach(function (r) { T['BI חודשים'].push([r.key, hebYear(schoolYear(r.key + '-01')), r.nights, r.avg, r.max, r.kids, r.fresh, r.nograde, r.pizzas, r.wins, sumIn(db.donations, function (d) { return d.status === 'confirmed'; }, r.key), sumIn(db.expenses, live, r.key)]); });
+    trend(db, st, { by: 'm', full: 1 }).rows.forEach(function (r) { T['BI חודשים'].push([r.key, hebYear(schoolYear(r.key + '-01')), r.nights, r.avg, r.max, r.kids, r.fresh, r.nograde, r.pizzas, r.wins, sumIn(db.donations, function (d) { return d.status === 'confirmed'; }, r.key), sumIn(db.expenses, live, r.key)]); });
     T['BI סיום ספרים'] = [['ספר'].concat(WHO, ['מפגשים שהגיע', 'מפגשים בספר', 'יחידות שלמד', 'יחידות בספר', 'סיים', 'נקבע לפי', 'כמה חסר'])];
     db.books.forEach(function (b) { var r = bookReport(db, b.id, st); r.rows.forEach(function (q) { T['BI סיום ספרים'].push([b.name].concat(who(q.child, b.end || day), [q.attended, r.sessions, q.units, int(b.units), q.finished ? 'כן' : 'לא', q.how, q.gap])); }); });
     T['BI כספים'] = [['תאריך', 'סוג', 'קטגוריה', 'שם', 'אמצעי', 'סכום', 'סטטוס']];
