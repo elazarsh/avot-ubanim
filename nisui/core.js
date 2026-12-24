@@ -829,6 +829,15 @@ var Core = (function () {
     return r;
   }
 
+  /* סיכום לכל המשפחה, מתוך מה שההורה כבר קיבל על כל ילד. ערב משותף נספר פעם אחת. בלי דירוג ובלי מי לא הגיע, ADR 0006 */
+  function family(kids, every) {
+    var by = {}, o = { nights: 0, together: 0, all: 0, given: 0, tickets: 0, wins: 0, owed: [], next: null };
+    kids.forEach(function (k) {
+      (k.stamps || []).forEach(function (d) { by[d] = (by[d] || 0) + 1; }); o.all += k.all; o.given += k.given + (k.all - k.total) / every; o.tickets += k.tickets || 0; o.wins += k.wins + (k.grand_prizes || []).length;
+      if (k.owed) o.owed.push(k); else if (!k.pending && (!o.next || k.toNext < o.next.toNext)) o.next = k;
+    });
+    Object.keys(by).forEach(function (d) { o.nights++; if (by[d] > 1) o.together++; }); return o;
+  }
   function view(db, ctx) {
     var v = { role: ctx.role, settings: pub(db) }, st;
     if (ctx.role === 'public') return v;
@@ -916,6 +925,6 @@ var Core = (function () {
 
   return { TABLES: TABLES, DEFAULTS: DEFAULTS, KEYS: KEYS, empty: empty, get: get, put: put, setting: setting, run: run, handle: handle, auth: auth, view: view, stats: stats, bookReport: bookReport,
     plan: plan, span: span, spanItems: spanItems, spanLabel: spanLabel, chunk: chunk, pack: pack, unpack: unpack, nextStudy: nextStudy, books: cat, heb: heb,
-    present: present, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, nextGrand: nextGrand, childByCard: childByCard, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
+    present: present, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, nextGrand: nextGrand, childByCard: childByCard, family: family, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

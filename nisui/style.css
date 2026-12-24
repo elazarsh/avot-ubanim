@@ -147,3 +147,7 @@ input.code{text-transform:uppercase;letter-spacing:3px;direction:ltr;text-align:
 /* כרטיס ניסוי מסומן, כי הברקוד שלו זהה לזה של הכרטיס האמיתי עם אותו מספר */
 #trial~.pr .u .c{position:relative}#trial~.pr .u .c::after{content:'ניסוי';position:absolute;top:1mm;inset-inline-start:4mm;background:#ffc72e;color:#161b3d;font:500 3.2mm/1 var(--body);padding:.8mm 2mm;border-radius:1mm;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 .greg{font:400 max(13px,.5em)/1.2 var(--body);opacity:.8;white-space:nowrap}h1 .greg{display:block;margin-top:5px}
+.cerr{border:2px solid var(--red);display:grid;gap:6px}
+.famkids{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.famkids button{background:#fff;color:#161b3d;border-radius:18px;padding:14px 16px;text-align:start;display:grid;gap:8px;min-height:104px}.famkids .row>b{font:400 21px/1.1 var(--disp)}.famkids .num{color:#2446e8;font-size:20px}.famkids .mini{flex-wrap:wrap;margin:0}.famkids .mini i{border-color:#c9cff2}.famkids .mini i.x{background:#cf2a1f;border-color:#cf2a1f}
+.famst{gap:12px}.famst .track{margin-top:5px}.famqr{display:grid;gap:22px;justify-items:center}.famqr>div{background:#fff;color:#161b3d;border-radius:20px;padding:16px;display:grid;justify-items:center;gap:6px;width:min(100%,300px)}.famqr b{font:400 24px/1.1 var(--disp)}.famqr .q{width:220px;height:220px}.famqr .num{font-size:34px;line-height:1;color:#2446e8}
+.chips button:has(svg){display:inline-flex;align-items:center;gap:6px}.chips svg{width:17px;height:17px}

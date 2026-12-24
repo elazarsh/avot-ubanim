@@ -35,7 +35,7 @@ const Trial = (() => {
   async function call(req) { await new Promise(f => setTimeout(f, 60)); const db = load(), res = Core.handle(db, JSON.parse(JSON.stringify(req)), { now: new Date().toISOString(), token: hex }); if (res.changes && res.changes.length) save(db); delete res.changes; return JSON.parse(JSON.stringify(res)); }
   const move = n => { localStorage.setItem(DAYS, String(days() + n)); App.scrollTop = true; App.ui = {}; App.tab = 'home'; App.sub = ''; render(1); flush(true); };
   const wipe = () => { Object.keys(localStorage).filter(k => k.startsWith('nisui:')).forEach(k => localStorage.removeItem(k)); location.hash = ''; location.reload(); };
-  return { call, keys, days, nameOf, week: () => move(7), wipe };
+  return { call, keys, days, nameOf, db: load, week: () => move(7), wipe };
 })();
 /* דף שלם של מקרים, ומתחת לכל כרטיס מה אמור להופיע במסך הסריקה */
 const trialCases = () => { const c5 = Core.code(5); return [
@@ -50,14 +50,40 @@ const trialGuide = [
   ['כרטיסים לא תקינים', 'סורקים את 13 (הוחלף), את 14 (בוטל), ספח במקום הכרטיס, וכל ברקוד מרובע אחר. בכל פעם כתוב מה הבעיה. בדף המקרים יש עוד.'], ['שכח כרטיס', 'במסך הסריקה, ״שכח כרטיס״, ובוחרים ילד לפי השם.'],
   ['הגרלה', 'בפס הצהוב ״להביא 12 ילדים״, ואז מגרילים 4 זוכים וסוגרים את הערב.'], ['של מי השובר?', 'בלשונית ״עוד״. את השובר של אביתר מזרחי מחברים לילד שנרשם בכרטיס 11. על ״לוי״ בוחרים ילד, או ״לא יודע עכשיו״.'], ['כפילות', 'דף הבית, ״כפילות אפשרית״: מאחדים את 3 ו-25, ואז מבטלים.'],
   ['פיצה', 'לוחצים ״שבוע קדימה״ בפס הצהוב, פותחים ערב, סורקים את 2 ומחלקים פיצה.'], ['הגרלה גדולה', 'מתקדמים 3 שבועות, ופותחים את ההגרלה הגדולה.'],
-  ['תפקידים', 'בפס הצהוב נכנסים בתור עוזר סריקה ובתור אחראי פיצה, ורואים מה כל אחד רואה.'], ['אקסל', 'דוחות, ״ייצוא לאקסל״.']];
+  ['תפקידים', 'בפס הצהוב נכנסים בתור עוזר סריקה ובתור אחראי פיצה, ורואים מה כל אחד רואה.'], ['כל המשפחה', 'באפליקציית ההורים, ״להורים״, ״חיבור כרטיס נוסף״: מוסיפים את 1 ואת 2. נפתח ״כולנו״, ולכל ילד יש פרופיל.'], ['אקסל', 'דוחות, ״ייצוא לאקסל״. כל חומר הגלם: בפס הצהוב, ״הנתונים של הניסוי באקסל״.']];
+/* חומר הגלם לאקסל: כל הטבלאות כמו בגיליון של המערכת, ולפניהן הדוחות. קובץ xlsx הוא zip של קובצי XML, וכאן בלי דחיסה */
+const Xlsx = {
+  crc(b) { const t = this.t = this.t || Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; }); let c = ~0; for (const x of b) c = t[(c ^ x) & 255] ^ (c >>> 8); return ~c >>> 0; },
+  zip(files) {
+    const E = new TextEncoder(), parts = [], dir = []; let at = 0; const H = (sig, a) => { const b = new DataView(new ArrayBuffer(4 + a.reduce((s, [n]) => s + n, 0))); b.setUint32(0, sig, true); let p = 4; for (const [n, v] of a) { n === 2 ? b.setUint16(p, v, true) : b.setUint32(p, v, true); p += n; } return new Uint8Array(b.buffer); };
+    for (const [name, text] of files) { const n = E.encode(name), d = E.encode(text), c = this.crc(d), m = [[2, 20], [2, 0x800], [2, 0], [2, 0], [2, 0x5821], [4, c], [4, d.length], [4, d.length], [2, n.length], [2, 0]]; parts.push(H(0x04034b50, m), n, d); dir.push(H(0x02014b50, [[2, 20], ...m, [2, 0], [2, 0], [2, 0], [4, 0], [4, at]]), n); at += 30 + n.length + d.length; }
+    const size = dir.reduce((s, x) => s + x.length, 0); return new Blob([...parts, ...dir, H(0x06054b50, [[2, 0], [2, 0], [2, files.length], [2, files.length], [4, size], [4, at], [2, 0]])], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  },
+  col: n => n < 26 ? String.fromCharCode(65 + n) : String.fromCharCode(64 + Math.floor(n / 26)) + String.fromCharCode(65 + n % 26),
+  book(sheets) {
+    const X = v => String(v ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'), P = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', M = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main', PK = 'http://schemas.openxmlformats.org/package/2006/';
+    const cell = (v, r, c, s) => typeof v === 'number' ? `<c r="${this.col(c)}${r}" s="${s}"><v>${v}</v></c>` : `<c r="${this.col(c)}${r}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${X(v)}</t></is></c>`;
+    return this.zip([
+      ['[Content_Types].xml', `${P}<Types xmlns="${PK}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
+      ['_rels/.rels', `${P}<Relationships xmlns="${PK}relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+      ['xl/workbook.xml', `${P}<workbook xmlns="${M}" xmlns:r="${R}"><sheets>${sheets.map(([n], i) => `<sheet name="${X(n).slice(0, 31)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
+      ['xl/_rels/workbook.xml.rels', `${P}<Relationships xmlns="${PK}relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${R}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="${R}/styles" Target="styles.xml"/></Relationships>`],
+      ['xl/styles.xml', `${P}<styleSheet xmlns="${M}"><fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF2446E8"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf fontId="0" fillId="0" borderId="0" xfId="0"/><xf fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
+      ...sheets.map(([, rows], i) => { const w = rows[0].map((_, c) => Math.min(34, Math.max(9, ...rows.slice(0, 200).map(r => String(r[c] ?? '').length + 3)))); return [`xl/worksheets/sheet${i + 1}.xml`, `${P}<worksheet xmlns="${M}"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${w.map((x, c) => `<col min="${c + 1}" max="${c + 1}" width="${x}" customWidth="1"/>`).join('')}</cols><sheetData>${rows.map((r, y) => `<row r="${y + 1}">${r.map((v, c) => cell(v, y + 1, c, y ? 0 : 1)).join('')}</row>`).join('')}</sheetData>${rows.length > 1 ? `<autoFilter ref="A1:${this.col(rows[0].length - 1)}${rows.length}"/>` : ''}</worksheet>`]; })]);
+  }
+};
+const TNAMES = { children: 'ילדים', cards: 'כרטיסים', sessions: 'ערבים', attendance: 'נוכחות', draws: 'הגרלות', pizzas: 'פיצות', old_cards: 'שוברים ישנים', families: 'משפחות', books: 'ספרים', progress: 'לימוד', grands: 'הגרלות גדולות', grand_entries: 'כרטיסי הגרלה', grand_wins: 'זוכים גדולים', merges: 'איחודים', requests: 'פניות', messages: 'הודעות', subs: 'מנויים', donations: 'תרומות', expenses: 'הוצאות', settings: 'הגדרות', log: 'יומן' };
+ACT.trXls = () => {
+  const db = Trial.db(), bi = Core.bi(db, today()), raw = Object.keys(TNAMES).concat(Object.keys(Core.TABLES).filter(t => !TNAMES[t])).filter(t => Core.TABLES[t]).map(t => [`${TNAMES[t] || t} (${t})`, [Core.TABLES[t], ...db[t].map(r => Core.TABLES[t].map(f => r[f] ?? ''))]]);
+  const u = URL.createObjectURL(Xlsx.book([...Object.keys(bi).map(n => [n.replace('BI ', 'דוח '), bi[n]]), ...raw])), a = document.createElement('a'); a.href = u; a.download = 'nisui-' + today() + '.xlsx'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); closeSheet(true); toast('הקובץ ירד לטלפון');
+};
 /* הסרגל והכלים */
 const trialTools = () => {
   const admin = AP === 'nihul', s = App.db && openSession();
   return `<p>הכול כאן בדוי ונשמר רק בטלפון הזה. המערכת האמיתית לא מושפעת.</p><p class="sm mut">התאריך בניסוי: ${hd(today())}</p><div class="list">
   ${s && isStaff() ? `<button class="li" data-a="trBring">${ic('kids')}<span class="t">להביא 12 ילדים לערב</span></button>` : ''}<button class="li" data-a="trWeek">${ic('cal')}<span class="t">שבוע קדימה</span></button>
   ${admin ? `<button class="li" data-a="trGuide">${ic('check')}<span class="t">מה לנסות, לפי הסדר</span></button>${isAdm() ? `<button class="li" data-a="trPrint">${ic('print')}<span class="t">הדפסת דפי הניסוי</span></button>` : ''}<a class="li" href="../horim/" target="_blank" rel="noopener">${ic('heart')}<span class="t">אפליקציית ההורים</span></a>${[['admin', 'מנהל'], ['helper', 'עוזר סריקה'], ['pizza', 'אחראי פיצה']].filter(r => r[0] !== App.role).map(([r, l]) => `<button class="li" data-a="trRole" data-v="${r}">${ic('gear')}<span class="t">להיכנס בתור ${l}</span></button>`).join('')}` : `<a class="li" href="../nihul/" target="_blank" rel="noopener">${ic('gear')}<span class="t">אפליקציית הניהול</span></a>`}
-  <button class="li" data-a="trReset">${ic('undo')}<span class="t">התחלה מחדש</span></button></div><p class="sm mut">הספח של כרטיס ניסוי עובד רק בטלפון הזה, כי אין שרת. מהירות השמירה, התראות ושני טלפונים יחד לא נבדקים כאן.</p>`;
+  <button class="li" data-a="trXls">${ic('down')}<span class="t">הנתונים של הניסוי באקסל</span></button><button class="li" data-a="trReset">${ic('undo')}<span class="t">התחלה מחדש</span></button></div><p class="sm mut">הספח של כרטיס ניסוי עובד רק בטלפון הזה, כי אין שרת. מהירות השמירה, התראות ושני טלפונים יחד לא נבדקים כאן.</p>`;
 };
 ACT.trial = () => { closeSheet(true); openSheet({ title: 'סביבת ניסוי', html: trialTools }); };
 ACT.trWeek = () => { closeSheet(true); const s = App.db && isStaff() && openSession(); if (s) act('session.close', { id: s.id }, { quiet: 1 }); Trial.week(); toast((s ? 'הערב נסגר. ' : '') + 'עברנו ל-' + dmy(today())); };
