@@ -99,25 +99,29 @@ ACT.claimX = () => { App.claim = null; App.ui.cs = ''; if (App.role === 'family'
 ACT.claimStep = d => { App.ui.cs = d.v; App.ui.crec = 0; App.ui.cerr = ''; App.scrollTop = true; render(1); };
 ACT.claimNew = () => { App.claim = {}; ACT.claimStep({ v: 'login' }); };
 const claimErr = () => App.ui.cerr ? `<div class="box cerr" role="alert"><b>${esc(App.ui.cerr)}</b><p>הקוד הוא 6 אותיות וספרות באנגלית, והוא מודפס על הספח של אותו כרטיס.${App.role === 'family' ? '' : ' <b>פעם ראשונה שלכם כאן?</b> מתקנים את הפרטים ולוחצים שוב. אם הם נכונים, נעביר אתכם ישר להרשמה.'}</p></div>` : '';
-/* סריקת הספח מתוך האפליקציה. אותו מנוע סריקה, מצלמה אחורית, ונעצר בברקוד הראשון שמתאים */
+/* סריקת הספח מתוך האפליקציה. טעות כאן מחברת ילד למשפחה לא נכונה, ולכן: ריבוע קטן, רק ספח אחד בתוכו, אותה קריאה פעמיים, ואישור של המספר */
 const StubCam = {
   stream: null, on: false,
   async open() {
-    if (this.on) return; this.on = true; const e = this.el = document.createElement('div'); e.className = 'scan stubcam'; e.innerHTML = `<div class="hd"><button class="x" data-a="stubClose" aria-label="סגירה">${ic('x')}</button><b>סריקת הספח</b><span style="width:44px"></span></div><div class="view"><video playsinline muted></video><div class="fr"></div></div><div class="ft"><div class="last" role="status"><span>מכוונים לברקוד הקטן שעל הספח, מתחת לכרטיס</span></div><button class="btn g" data-a="stubClose">כתיבת המספר והקוד במקום</button></div>`; document.body.append(e);
+    if (this.on) return; this.on = true; this.was = this.ft = ''; this.pick = null; const e = this.el = document.createElement('div'); e.className = 'scan stubcam'; e.innerHTML = `<div class="hd"><button class="x" data-a="stubClose" aria-label="סגירה">${ic('x')}</button><b>סריקת הספח</b><span style="width:44px"></span></div><div class="view"><video playsinline muted></video><div class="fr"></div></div><div class="ft"><div class="last" role="status"><span>מכוונים לברקוד הקטן שעל הספח, מתחת לכרטיס</span></div><button class="btn g" data-a="stubClose">כתיבת המספר והקוד במקום</button></div>`; document.body.append(e);
     try {
       const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }); if (!this.on) return st.getTracks().forEach(t => t.stop()); this.stream = st;
       const v = $('video', e), tr = st.getVideoTracks()[0]; v.srcObject = st; await v.play(); if (tr.getCapabilities?.().focusMode?.includes('continuous')) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => { }); const read = await Scan.engine(1);
-      const loop = async () => { if (!this.on) return; if (v.readyState > 1) try { for (const x of await read(v)) if (this.got(x)) return; } catch { } setTimeout(loop, 90); }; loop();
+      const loop = this.loop = async () => { if (!this.on || this.pick) return; if (v.readyState > 1) try { if (this.got([...await read(v)])) return; } catch { } setTimeout(loop, 90); }; loop();
     } catch (x) { this.say(x.name === 'NotAllowedError' ? 'אין הרשאה למצלמה. מאשרים אותה בהגדרות הדפדפן, או כותבים את המספר והקוד' : 'המצלמה לא נפתחה. אפשר לכתוב את המספר והקוד'); }
   },
   say(t) { const l = this.on && $('.last', this.el); if (l && l.textContent !== t) { l.className = 'last bad'; l.textContent = t; } },
-  got(txt) {
-    const m = /#c=(\d{1,4})-([A-Za-z0-9]{6})$/.exec(String(txt).trim()); if (!m) { this.say(Core.readCode(txt).n ? 'זה הברקוד של הילד. סורקים את הברקוד הקטן שעל הספח' : 'הברקוד הזה לא מהספח שלנו'); return false; }
-    fx.ok(); this.close(); FORM.cfind({ card: m[1], code: m[2] }); return true;
+  got(l) {
+    const c = [...new Set(l.map(x => /#c=(\d{1,4}-[A-Za-z0-9]{6})$/.exec(String(x).trim())?.[1]).filter(Boolean))], x = l[0];
+    if (c.length !== 1) { this.was = ''; if (c.length) this.say('רואים כמה ספחים. משאירים בריבוע רק את שלכם'); else if (x) this.say(Core.readCode(x).n ? 'זה הברקוד של הילד. סורקים את הברקוד הקטן שעל הספח' : 'הברקוד הזה לא מהספח שלנו'); return false; }
+    if (this.was !== c[0]) { this.was = c[0]; return false; }
+    const [card, code] = c[0].split('-'); this.pick = { card, code }; fx.ok(); $('video', this.el).pause(); this.tipless(); const f = $('.ft', this.el); this.ft = this.ft || f.innerHTML; f.innerHTML = `<div class="ask" role="status"><b class="num">${esc(card)}</b><p>זה המספר שכתוב על הכרטיס שלכם?</p></div><button class="btn y big" data-a="stubYes">כן, זה הכרטיס שלנו</button><button class="btn g" data-a="stubNo">לא, לסרוק שוב</button>`; return true;
   },
+  tipless() { $('.tip', this.el)?.remove(); },
+  again() { this.was = ''; this.pick = null; $('.ft', this.el).innerHTML = this.ft; $('video', this.el).play(); this.loop(); },
   close() { this.on = false; this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; this.el?.remove(); }
 };
-ACT.stubCam = () => StubCam.open(); ACT.stubClose = () => StubCam.close();
+ACT.stubYes = () => { const p = StubCam.pick; StubCam.close(); FORM.cfind(p); }; ACT.stubNo = () => StubCam.again(); ACT.stubCam = () => StubCam.open(); ACT.stubClose = () => StubCam.close();
 const camBtn = () => `<button class="btn y big" data-a="stubCam">${ic('scan')}סריקת הספח במצלמה</button><p class="orline">או כותבים ביד</p>`;
 function claimView() {
   const c = App.claim || {}, s = App.ui.cs || '', fam_ = App.role === 'family', kids = fam_ ? App.view.kids : [];
