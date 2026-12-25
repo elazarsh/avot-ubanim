@@ -32,7 +32,7 @@ const Scan = {
   on: false, seen: new Map(), fresh: 0, last: null, marks: [], pad: '',
   async open() {
     const s = openSession(); if (!s) return toast('קודם פותחים ערב', { err: 1 });
-    this.on = true; this.last = null; this.ask = 0; this.fresh = 0; this.marks = []; this.seen.clear(); this.bads = new Map(); this.good = 0; this.padOn = false; this.pad = ''; tone(1, .01, 0, 'sine', .001);
+    this.on = true; this.last = null; this.ask = 0; this.fresh = 0; this.marks = []; this.seen.clear(); this.bads = new Map(); this.good = 0; this.padOn = false; this.pad = ''; fullView(); tone(1, .01, 0, 'sine', .001);
     const e = this.el = document.createElement('div'); e.className = 'scan'; e.innerHTML = `<div class="hd"><button class="x" data-a="scanClose" aria-label="סיום סריקה">${ic('x')}</button><div style="text-align:center"><b id="scN"></b><div class="sm" id="scT"></div></div><button class="x hide" id="scL" data-a="scanTorch" aria-label="פנס">${ic('torch')}</button><span id="scS" style="width:44px"></span></div><div class="view"><video playsinline muted></video><div class="fr"></div><div class="empty hide" id="scE" style="position:absolute;inset:0;display:grid;place-content:center;gap:12px;color:#fff"></div></div><div class="ft"></div>`;
     document.body.append(e); this.paint();
     if (DEMO) return Sim.start($('.view', e));
@@ -44,7 +44,6 @@ const Scan = {
     v.srcObject = st; await v.play(); const tr = st.getVideoTracks()[0], cap = tr.getCapabilities?.() || {};
     if (cap.focusMode?.includes('continuous')) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => { });
     if (cap.torch) { $('#scL').classList.remove('hide'); $('#scS').classList.add('hide'); }
-    navigator.wakeLock?.request('screen').then(w => { this.wake = w; }).catch(() => { });
     const read = await this.engine(); const loop = async () => {
       if (!this.on) return; const t = performance.now();
       if (v.readyState > 1) try { (await read(v)).forEach(c => this.code(c)); } catch (x) { this.err = x; }
@@ -99,22 +98,23 @@ const Scan = {
     const fresh = r.state === 'free'; this.ask = 0;
     if (r.state === 'void' || (r.state === 'replaced' && (!k || k.status === 'erased'))) { fx.bad(); return this.say('bad', n, 'הכרטיס מבוטל', 'נותנים לילד כרטיס חדש'); }
     if (r.state === 'replaced') { fx.bad(); return this.say('bad', n, 'כרטיס ישן של ' + Core.kidName(k), 'הכרטיס החדש שלו: ' + k.card); }
-    const o = act('card.scan', { session_id: s.id, card: n, method }, { quiet: 1 }); if (!o) return; const k2 = kid(o.child_id); if (fresh) { this.marks.push(k2.id); fx.ok(); App.dirty = true; return this.fresh++, this.say('new', n, 'ילד חדש נוסף למאגר', 'מסומן. להגיד להורה לתת לו שם באפליקציה'); }
+    const o = act('card.scan', { session_id: s.id, card: n, method }, { quiet: 1 }); if (!o) return; const k2 = kid(o.child_id); if (fresh) { this.marks.push(k2.id); fx.ok(); App.dirty = true; return this.fresh++, this.say('new', n, 'ילד חדש נוסף למאגר', 'מסומן. להגיד להורה לתת לו שם באפליקציה', k2.id); }
     const x = st().by.get(k.id), pz = !o.dup && filled(x), nr = nearly(x);
-    if (o.dup) { fx.dup(); return this.say('', k.card, Core.kidName(k), 'כבר מסומן הערב'); }
-    this.marks.push(k.id); pz ? fx.pizza() : nr ? fx.near() : fx.ok(); this.say(pz ? 'pizza' : nr ? 'near' : 'ok', k.card, Core.kidName(k), stampMsg(x));
+    if (o.dup) { fx.dup(); return this.say('', k.card, Core.kidName(k), 'כבר מסומן הערב', k.id); }
+    this.marks.push(k.id); pz ? fx.pizza() : nr ? fx.near() : fx.ok(); this.say(pz ? 'pizza' : nr ? 'near' : 'ok', k.card, Core.kidName(k), stampMsg(x), k.id);
     const w = $('.view', this.el); w.classList.add('hit'); clearTimeout(this.ht); this.ht = setTimeout(() => w.classList.remove('hit'), 160); App.dirty = true;
   },
-  say(c, n, a, b) { this.last = { c, n, a, b }; this.paint(); },
+  /* id: הילד שנסרק עכשיו. לפיו מוצע לקלוט את הכרטיסייה הישנה שלו */
+  say(c, n, a, b, id) { this.last = { c, n, a, b, id }; this.paint(); },
   paint() {
     if (!this.on) return; const s = openSession(); if (!s) return this.close(); const n = Core.present(App.db, s.id).length;
     $('#scN').textContent = n; $('#scT').textContent = 'הגיעו הערב' + (this.fresh ? ', ' + plural(this.fresh, 'אחד חדש', 'חדשים') : '');
     const l = this.last, p = this.pad && Core.childByCard(App.db, this.pad);
-    $('.ft', this.el).innerHTML = `<div class="last ${l ? l.c : ''}" role="status">${l ? `<span class="num">${esc(l.n)}</span><div><b>${esc(l.a)}</b><span class="sm">${esc(l.b)}</span></div>` : '<span>עוברים לאט מעל הכרטיסים, בגובה 40 ס״מ בערך. חשוך? עוצרים לרגע מעל כל זוג</span>'}</div>
+    $('.ft', this.el).innerHTML = `<div class="last ${l ? l.c : ''}" role="status">${l ? `<span class="num">${esc(l.n)}</span><div class="grow"><b>${esc(l.a)}</b><span class="sm">${esc(l.b)}</span></div>${l.id && oldAsk(l.id) ? `<button class="btn y s" data-a="oldNow" data-v="${esc(l.id)}">${ic('plus')}כרטיסייה ישנה</button>` : ''}` : '<span>עוברים לאט מעל הכרטיסים, בגובה 40 ס״מ בערך. חשוך? עוצרים לרגע מעל כל זוג</span>'}</div>
     ${tonightStrip()}${this.padOn ? `<div class="last"><span class="num">${esc(this.pad || '־')}</span><b>${p ? esc(p.state === 'free' ? 'כרטיס חדש' : p.child && p.state !== 'void' ? Core.kidName(p.child) : 'כרטיס מבוטל') : 'הקלדת מספר'}</b></div><div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => `<button data-a="padKey" data-v="${d}">${d}</button>`).join('')}<button data-a="padKey" data-v="del" aria-label="מחיקה">${ic('x')}</button><button data-a="padKey" data-v="0">0</button><button data-a="padGo" style="background:var(--sun);color:var(--sunInk)" aria-label="סימון">${ic('check')}</button></div>` : ''}
     <div class="row wrap"><button class="btn y s" data-a="forgot">${ic('search')}שכח כרטיס</button><button class="btn g s" data-a="padToggle">${ic('pad')}${this.padOn ? 'הסתרת מקלדת' : 'לפי מספר'}</button><button class="btn g s" data-a="scanUndo" ${this.marks.length ? '' : 'disabled'}>${ic('undo')}ביטול אחרון</button></div>`;
   },
-  close() { if (!this.on) return; this.on = false; this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; this.wake?.release?.().catch(() => { }); Sim.stop(); this.el.remove(); render(1); }
+  close() { if (!this.on) return; this.on = false; this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; Sim.stop(); this.el.remove(); fullView(); render(1); }
 };
 /* שכח כרטיס: בוחרים לפי שם, והמצלמה ממשיכה לעבוד מתחת */
 ACT.forgot = () => pickKid('מי שכח את הכרטיס?', id => { if (Scan.on) Scan.mark(+kid(id).card, 'forgot'); });
@@ -138,26 +138,38 @@ const Sim = {
 const Raffle = {
   on: false, /* g: מזהה ההגרלה הגדולה, או ריק בהגרלה של הערב */
   open(g) {
-    const s = !g && (openSession() || st().sessions.at(-1)); if (!g && !s) return toast('עוד לא היה ערב', { err: 1 }); this.on = true; this.g = g || ''; this.sid = s ? s.id : ''; this.cur = null; this.busy = false; this.skip = N('raffle_skip');
-    const e = this.el = document.createElement('div'); e.className = 'raf' + (g ? ' grand' : ''); document.body.append(e); this.paint(); e.requestFullscreen?.().catch(() => { });
+    const s = !g && (openSession() || st().sessions.at(-1)); if (!g && !s) return toast('עוד לא היה ערב', { err: 1 }); this.on = true; this.g = g || ''; this.sid = s ? s.id : ''; this.cur = null; this.all = null; this.busy = false; this.skip = N('raffle_skip');
+    const e = this.el = document.createElement('div'); e.className = 'raf' + (g ? ' grand' : ''); document.body.append(e); fullView(); this.paint(); Awake.set();
+    /* רק במחשב מול מקרן. במסך מגע, גם ב״אתר למחשב״ ובטאבלט, הדפדפן מודיע על מסך מלא בדיוק מעל הכפתור */ if (matchMedia('(min-width:900px) and (pointer:fine)').matches) document.documentElement.requestFullscreen?.()?.catch(() => { });
   },
   pool() { return this.g ? Core.grandPool(App.db, this.g) : Core.raffle(App.db, this.sid, this.skip).map(child => ({ child, tickets: 1 })); },
   wins() { return this.g ? Core.grandWins(App.db, this.g) : App.db.draws.filter(d => d.session_id === this.sid && Core.live(d)).sort((a, b) => a.ts < b.ts ? -1 : 1); },
+  /* FR-018: המספר מגיע מההגדרות, ואפשר לשנות אותו כאן להגרלה הזאת בלבד */
+  count() { const m = LS.get('rafn'), id = this.g || this.sid; return m && m.id === id ? m.n : N(this.g ? 'grand_winners' : 'winners') || 1; },
+  /* FR-019: למה אי אפשר להגריל עוד, או שיהיו פחות זוכים ממה שביקשו */
+  why(pool, left) {
+    if (pool.length >= left && pool.length) return ''; const few = this.g ? plural(pool.length, 'נשאר רק ילד אחד עם כרטיס להגרלה', 'ילדים עם כרטיס להגרלה') : plural(pool.length, 'נשאר רק ילד אחד שיכול לזכות', 'ילדים יכולים לזכות'); if (pool.length) return pool.length > 1 ? 'נשארו רק ' + few : few;
+    if (this.g) return 'אין עוד ילדים עם כרטיס להגרלה. כרטיס מקבלים על כל כרטיסייה מלאה, ומי שזכה כבר לא משתתף.';
+    const here = Core.present(App.db, this.sid).length; return !here ? 'עוד לא סומן אף ילד הערב.' : this.skip && Core.raffle(App.db, this.sid, 0).length ? 'כל מי שנשאר זכה לאחרונה. כדי לצרף גם אותם לוחצים למעלה, ואז ״כולם משתתפים״.' : 'כל מי שהגיע הערב כבר זכה.';
+  },
   paint() {
-    if (!this.on || this.busy) return; const pool = this.pool(), w = this.wins(), n = N(this.g ? 'grand_winners' : 'winners'), c = this.cur && kid(this.cur), tk = pool.reduce((a, x) => a + x.tickets, 0);
-    this.el.innerHTML = `<div class="hd"><button class="x" data-a="rafClose" aria-label="סגירה">${ic('x')}</button><span>${this.g ? '<b class="num">ההגרלה הגדולה</b><br>' : ''}${plural(pool.length, 'ילד אחד', 'ילדים')}${this.g ? ', ' + plural(tk, 'כרטיס הגרלה אחד', 'כרטיסי הגרלה') : ' בהגרלה'}</span>${this.g ? `<button class="btn g s" data-a="grandDone" ${w.length ? '' : 'disabled'}>סיום</button>` : `<button class="btn g s" data-a="rafSkip" aria-pressed="${this.skip > 0}">${this.skip ? 'בלי זוכי השבוע שעבר' : 'כולם משתתפים'}</button>`}</div>
-    <div class="reel${this.pop ? ' win' : ''}"><div class="n">${c ? esc(c.card) : '?'}</div><div class="nm">${c ? esc(Core.kidName(c)) : w.length >= n ? 'מזל טוב לזוכים!' : 'מוכנים?'}</div>${c && this.g && w.at(-1)?.prize ? `<p class="lead">${esc(w.at(-1).prize)}</p>` : ''}</div>
-    <div class="ft"><div class="winners">${w.map(d => { const k = kid(d.child_id); return `<div><span class="num">${esc(k?.card)}</span><div class="grow"><b>${esc(Core.kidName(k))}</b>${d.prize ? `<br><span class="sm">${esc(d.prize)}</span>` : ''}<br><button data-a="rafVoid" data-v="${esc(d.id)}">לא כאן, להגריל אחר</button></div></div>`; }).join('')}${Array.from({ length: Math.max(0, n - w.length) }, () => '<div><span class="num">?</span></div>').join('')}</div>
+    if (!this.on || this.busy) return; if (!App.db) return this.close(); const pool = this.pool(), w = this.wins(), n = Math.max(this.count(), 1), left = n - w.length, why = this.why(pool, left), many = this.g ? 0 : Math.min(left, pool.length), c = this.cur && kid(this.cur), tk = pool.reduce((a, x) => a + x.tickets, 0);
+    this.el.innerHTML = `<div class="hd"><button class="x" data-a="rafClose" aria-label="סגירה">${ic('x')}</button><span>${this.g ? '<b class="num">ההגרלה הגדולה</b><br>' : ''}${plural(pool.length, 'ילד אחד', 'ילדים')}${this.g ? ', ' + plural(tk, 'כרטיס הגרלה אחד', 'כרטיסי הגרלה') : ' בהגרלה'}</span>${this.g ? `<button class="btn g s" data-a="grandDone" ${w.length ? '' : 'disabled'}>סיום</button>` : `<button class="btn g s" data-a="rafSkip" aria-pressed="${this.skip > 0}">${this.skip > 1 ? `בלי זוכי ${this.skip} השבועות האחרונים` : this.skip ? 'בלי זוכי השבוע שעבר' : 'כולם משתתפים'}</button>`}</div>
+    <div class="reel${this.pop ? ' win' : ''}">${this.all ? `<div class="nn">${this.all.map(id => `<div class="n">${esc(kid(id)?.card)}</div>`).join('')}</div>` : `<div class="n">${c ? esc(c.card) : '?'}</div>`}<div class="nm">${c ? esc(Core.kidName(c)) : this.all || w.length >= n ? 'מזל טוב לזוכים!' : 'מוכנים?'}</div>${c && this.g && w.at(-1)?.prize ? `<p class="lead">${esc(w.at(-1).prize)}</p>` : ''}</div>
+    <div class="ft"><div class="row wrap opts"><div class="step"><span>כמה זוכים</span><button class="btn g s" data-a="rafN" data-v="-1" aria-label="זוכה אחד פחות" ${n <= Math.max(1, w.length) ? 'disabled' : ''}>−</button><b class="num">${n}</b><button class="btn g s" data-a="rafN" data-v="1" aria-label="עוד זוכה" ${n >= 40 ? 'disabled' : ''}>+</button></div>${many > 1 ? `<button class="btn g s" data-a="rafAll">${w.length ? `${many} הנותרים ביחד` : `כל ה-${many} ביחד`}</button>` : ''}</div>${why ? `<p class="why" role="status">${esc(why)}</p>` : ''}
+    <div class="winners">${w.map(d => { const k = kid(d.child_id); return `<div><span class="num">${esc(k?.card)}</span><div class="grow"><b>${esc(Core.kidName(k))}</b>${d.prize ? `<br><span class="sm">${esc(d.prize)}</span>` : ''}<br><button data-a="rafVoid" data-v="${esc(d.id)}">לא כאן, להגריל אחר</button></div></div>`; }).join('')}${Array.from({ length: Math.max(0, n - w.length) }, () => '<div><span class="num">?</span></div>').join('')}</div>
     <button class="btn y big" style="min-width:min(320px,80vw)" data-a="rafGo" ${pool.length ? '' : 'disabled'}>${w.length ? w.length >= n ? 'זוכה נוסף' : 'הזוכה הבא' : 'הגרלה'}</button></div>`; this.pop = false;
   },
-  async go() {
-    const pool = this.pool(); if (!pool.length || this.busy) return; let i = rnd(pool.reduce((a, x) => a + x.tickets, 0)); const win = pool.find(x => (i -= x.tickets) < 0).child, all = pool.map(x => x.child); this.busy = true;
-    $('.reel', this.el).classList.remove('win'); $('[data-a=rafGo]', this.el).disabled = true; const n = $('.n', this.el), m = $('.nm', this.el); m.textContent = '';
-    const fast = matchMedia('(prefers-reduced-motion:reduce)').matches; for (let i = 0, d = 45; !fast && i < 26; i++, d *= 1.105) { n.textContent = all[rnd(all.length)].card; fx.tick(); await new Promise(f => setTimeout(f, d)); if (!this.on) { this.busy = false; return; } }
-    this.busy = false; if (!(this.g ? act('grand.win', { grand_id: this.g, child_id: win.id }, { quiet: 1 }) : act('draw.win', { session_id: this.sid, child_id: win.id }, { quiet: 1 }))) return this.paint(); this.cur = win.id; this.pop = true; this.paint(); fx.win(); confetti();
+  pick(pool) { let i = rnd(pool.reduce((a, x) => a + x.tickets, 0)); return pool.find(x => (i -= x.tickets) < 0).child; },
+  /* k: כמה זוכים מגרילים ביחד, רק בהגרלה השבועית. בלי מספר: זוכה אחד */
+  async go(k = 1) {
+    const pool = this.pool(); if (!pool.length || this.busy) return; k = this.g ? 1 : Math.min(k, pool.length); const all = pool.map(x => x.child), wins = [], rest = pool.slice(); while (wins.length < k) { const x = this.pick(rest); wins.push(x); rest.splice(rest.findIndex(r => r.child === x), 1); } this.busy = true;
+    $('.reel', this.el).classList.remove('win'); this.el.querySelectorAll('.ft button').forEach(b => { b.disabled = true; }); if (k > 1 || this.all) { ($('.nn', this.el) || $('.n', this.el)).outerHTML = k > 1 ? `<div class="nn">${wins.map(() => '<div class="n">?</div>').join('')}</div>` : '<div class="n">?</div>'; } const ns = [...this.el.querySelectorAll('.reel .n')], m = $('.nm', this.el); m.textContent = '';
+    const fast = matchMedia('(prefers-reduced-motion:reduce)').matches; for (let i = 0, d = 45; !fast && i < 26; i++, d *= 1.105) { ns.forEach(n => { n.textContent = all[rnd(all.length)].card; }); fx.tick(); await new Promise(f => setTimeout(f, d)); if (!this.on) { this.busy = false; return; } }
+    this.busy = false; const done = wins.filter(x => this.g ? act('grand.win', { grand_id: this.g, child_id: x.id }, { quiet: 1 }) : act('draw.win', { session_id: this.sid, child_id: x.id }, { quiet: 1 })).map(x => x.id); this.cur = k > 1 ? null : done[0] || null; this.all = k > 1 && done.length ? done : null; if (!done.length) return this.paint(); this.pop = true; this.paint(); fx.win(); confetti();
   },
-  close() { if (!this.on) return; this.on = false; document.fullscreenElement && document.exitFullscreen().catch(() => { }); this.el.remove(); render(1); }
+  close() { if (!this.on) return; this.on = false; document.fullscreenElement && document.exitFullscreen().catch(() => { }); this.el.remove(); fullView(); render(1); }
 };
-ACT.raffle = () => { const g = Core.grandOn(App.db, openSession() || st().sessions.at(-1)); if (!g) return Raffle.open(); if (isAdm()) return ACT.tab({ v: 'more', sub: 'grand' }); toast('הערב ההגרלה הגדולה, במקום ההגרלה הרגילה. המנהל עורך אותה'); }; ACT.rafClose = () => Raffle.close(); ACT.rafGo = () => Raffle.go(); ACT.rafSkip = () => { Raffle.skip = Raffle.skip ? 0 : 1; Raffle.paint(); };
-ACT.rafVoid = d => { act(Raffle.g ? 'grand.void' : 'draw.void', { id: d.v }, { quiet: 1 }); Raffle.cur = null; Raffle.paint(); };
+ACT.raffle = () => { const g = Core.grandOn(App.db, openSession() || st().sessions.at(-1)); if (!g) return Raffle.open(); if (isAdm()) return ACT.tab({ v: 'more', sub: 'grand' }); toast('הערב ההגרלה הגדולה, במקום ההגרלה הרגילה. המנהל עורך אותה'); }; ACT.rafClose = () => Raffle.close(); ACT.rafGo = () => Raffle.go(); ACT.rafAll = () => Raffle.go(Raffle.count() - Raffle.wins().length); ACT.rafN = d => { LS.set('rafn', { id: Raffle.g || Raffle.sid, n: Math.min(40, Math.max(1, Raffle.wins().length, Raffle.count() + +d.v)) }); Raffle.paint(); }; ACT.rafSkip = () => { Raffle.skip = Raffle.skip ? 0 : N('raffle_skip') || 1; Raffle.paint(); };
+ACT.rafVoid = d => { act(Raffle.g ? 'grand.void' : 'draw.void', { id: d.v }, { quiet: 1 }); Raffle.cur = Raffle.all = null; Raffle.paint(); };
 ACT.grandDone = () => { if (act('grand.close', { id: Raffle.g }, { now: 1 })) { Raffle.close(); toast('ההגרלה הסתיימה ונשמרה'); } };

@@ -20,7 +20,7 @@ async function moveHome() {
 const S = k => App.db ? Core.setting(App.db, k) : (App.view?.settings?.[k] ?? Core.DEFAULTS[k] ?? '');
 const N = k => Core.int(S(k));
 const isStaff = () => App.role === 'admin' || App.role === 'helper';
-const openSession = () => App.db?.sessions.find(s => s.status === 'open');
+/* מי שקיבל קישור להחתמה רואה רק את הערב שלו */ const openSession = () => App.db?.sessions.find(s => s.status === 'open' && (!App.view.me?.day || App.view.me.day === s.date));
 let _st; const st = () => _st || (_st = Core.stats(App.db)); /* מחושב פעם אחת בין שינויים */
 const kid = id => Core.get(App.db, 'children', id);
 const active = () => App.db.children.filter(k => k.status === 'active');
@@ -32,7 +32,7 @@ function setView(v) {
   App.view = v; App.role = v.role; App.db = v.db ? Object.assign(Core.empty(), v.db) : null; _st = null;
   if (App.db) App.out = App.out.filter(a => { try { Core.run(App.db, a, lctx()); return true; } catch { return true; } });
 }
-const lctx = () => ({ role: App.role, by: App.by || 'אני', now: new Date().toISOString() });
+const lctx = () => ({ role: App.role, by: App.view?.me?.name || App.by || 'אני', pass: App.view?.me, now: new Date().toISOString() });
 function act(type, data, opt = {}) {
   const a = { id: uid(), type, data, ts: new Date().toISOString(), day: today() }; let out = {};
   if (App.db) { try { out = Core.run(App.db, a, lctx()) || {}; } catch (e) { fx.bad(); toast(e.message, { err: 1 }); return null; } _st = null; }
@@ -54,9 +54,10 @@ async function flush(force) {
   try {
     const res = await post({ key, by: App.by, actions: batch, pulse: pulse ? o.id : '' });
     if (key !== App.key) return;
-    if (!res.ok) { if (res.error === 'auth') { App.dead = res.message; LS.del('view:' + slot()); if (LS.get('key') === key) LS.del('key'); App.view = App.db = null; App.role = ''; render(1); return; } throw new Error(res.message); }
+    if (!res.ok) { if (res.error === 'auth') return gone(res, res.ended ? App.out.length : 0); if (res.error === 'early') { shut(); App.early = res.day; App.earlyAt = Date.now(); App.net = 'ok'; render(1); return; } throw new Error(res.message); }
+    App.early = '';
     App.net = 'ok'; const ids = new Set(batch.map(a => a.id)); App.out = App.out.filter(a => !ids.has(a.id)); if (!DEMO) LS.set('out:' + slot(), App.out);
-    const bad = res.results.filter(r => !r.ok); if (bad.length) { App.full = true; toast(bad[0].error + (bad.length > 1 ? ' (ועוד ' + (bad.length - 1) + ')' : ''), { err: 1 }); }
+    const bad = res.results.filter(r => !r.ok); if (res.ended) { App.lost = (App.lost || 0) + bad.length; if (App.out.length) schedule(200); else gone(res, App.lost); return; } if (bad.length) { App.full = true; toast(bad[0].error + (bad.length > 1 ? ' (ועוד ' + (bad.length - 1) + ')' : ''), { err: 1 }); }
     /* FR-013: מישהו אחר כבר רשם את המספר הזה מטלפון אחר, והשרת נתן לילד מספר פנוי. מי שמחזיק את הכרטיס חייב לדעת */
     const moved = batch.map(a => ({ a, r: res.results.find(r => r.id === a.id) })).filter(({ a, r }) => /^child\.(add|card)$/.test(a.type) && +a.data.card && r?.ok && r.out?.card && +r.out.card !== +a.data.card);
     if (res.pulse) {
@@ -69,10 +70,17 @@ async function flush(force) {
   } catch (e) { App.net = 'off'; if (App.out.length || !App.view) schedule(6000); App.neterr = e.message; if (!App.view) render(1); }
   finally { busy = false; paintSync(); }
 }
-/* למשפחות ולהרשמה: שולחים ומחכים לתשובה */
+/* סוגרים כל מה שפתוח, ומוחקים את השמות מהזיכרון ומהטלפון */
+function shut(keep) { closeSheet(true); if (Scan.on) Scan.close(); if (Raffle.on) Raffle.close(); if (Print.on) Print.close(); if (!keep) LS.del('view:' + slot()); App.view = App.db = null; App.role = ''; _st = null; }
+/* FR-2008: הקישור נגמר, בוטל או הוחלף. lost: סימונים שנעשו בלי קליטה והשרת כבר לא מקבל */
+function gone(res, lost) {
+  shut(); App.early = ''; App.dead = res.message + (lost ? ' ' + plural(lost, 'סימון אחד שנעשה בלי קליטה לא נשמר', 'סימונים שנעשו בלי קליטה לא נשמרו') + ', וכדאי להגיד לאחראי.' : ''); App.deadT = { over: 'הערב הסתיים', off: 'ההרשאה בוטלה' }[res.ended] || '';
+  if (res.ended) { App.out = []; LS.del('out:' + slot()); } if (LS.get('key') === App.key) LS.del('key'); render(1);
+}
+/* למשפחות, להרשמה ולהרשאות: שולחים ומחכים לתשובה */
 async function send(type, data) {
   const a = { id: uid(), type, data, ts: new Date().toISOString(), day: today() };
-  try { const r = await post({ key: App.key, actions: [a] }); if (!r.ok) throw new Error(r.message); if (!r.results[0].ok) throw new Error(r.results[0].error); if (r.view) setView(r.view); return r.results[0].out || true; }
+  try { const r = await post({ key: App.key, by: App.by, actions: [a] }); if (!r.ok) throw new Error(r.message); if (!r.results[0].ok) throw new Error(r.results[0].error); if (r.view) setView(r.view); return r.results[0].out || true; }
   catch (e) { toast(e.name === 'AbortError' || e instanceof TypeError ? 'אין קליטה. לא נשלח, אפשר לנסות שוב' : e.message, { err: 1 }); return false; }
 }
 function syncChip() { const n = App.out.length; return App.net === 'off' ? `<span class="sync off">${n ? n + ' ממתינים לקליטה' : 'אין קליטה'}</span>` : n || busy ? `<span class="sync wait">שומר</span>` : `<span class="sync">נשמר</span>`; }
@@ -84,17 +92,31 @@ function render(force) {
   const app = $('#app'), a = document.activeElement;
   if (!force && a && app.contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) { App.dirty = true; liveList(); return; }
   App.dirty = false; const y = scrollY;
-  app.classList.toggle('nonav', !isStaff()); document.documentElement.classList.toggle('staff', AP === 'nihul' || isStaff() || App.role === 'pizza');
+  app.classList.toggle('nonav', App.role !== 'admin'); document.documentElement.classList.toggle('staff', AP === 'nihul' || isStaff() || App.role === 'pizza');
   app.innerHTML = App.dead ? deadView() : !App.view ? loadView() : App.role === 'admin' || App.role === 'helper' ? VIEWS.shell() : VIEWS[App.role]();
   if (App.scrollTop) { App.scrollTop = false; scrollTo(0, 0); } else scrollTo(0, y);
   /* מי שמקליד בחלון לא מאבד את המקלדת ברענון מהרקע. החלון מתעדכן כשיוצאים מהשדה */ const typing = !force && a?.matches('input:not([type=checkbox]):not([type=radio]), textarea, select') && a;
   App.sheets.forEach(s => { if (typing && s.el?.contains(typing)) { App.dirty = true; return; } if (s.live && s.el) { const p = s.el.firstElementChild, t = p.scrollTop; p.innerHTML = sheetInner(s); p.scrollTop = t; } });
-  Scan.paint(); Raffle.paint(); $('#demo') && demoBar();
+  Scan.paint(); Raffle.paint(); Awake.set(); $('#demo') && demoBar();
 }
+/* FR-014: אצל הצוות המסך לא נכבה כל עוד יש ערב פתוח מהיום. הטלפון משחרר לבד כשעוברים לאפליקציה אחרת, ולכן מבקשים שוב כשחוזרים. אחרי סירוב, למשל בחיסכון בסוללה, מחכים ולא מנסים בלולאה */
+const Awake = {
+  lock: null, busy: 0, wait: 0,
+  want() { const s = !document.hidden && App.db && isStaff() && openSession(); return !!s && (s.date === today() || Scan.on || Raffle.on); },
+  async set() {
+    if (!this.want()) { const l = this.lock; this.lock = null; return l?.release().catch(() => { }); } if (this.lock || this.busy || !navigator.wakeLock || Date.now() < this.wait) return; this.busy = 1;
+    try { const l = await navigator.wakeLock.request('screen'); this.lock = l; l.addEventListener('release', () => { if (this.lock === l) this.lock = null; }); } catch { this.wait = Date.now() + 2e4; } this.busy = 0; if (this.lock && !this.want()) this.set();
+  }
+};
+document.addEventListener('visibilitychange', () => { Awake.wait = 0; Awake.set(); });
+/* FR-015: מסך שתופס הכול. ההודעות עוברות למעלה, כי הכפתורים שלו למטה */
+const fullView = () => document.documentElement.classList.toggle('full', Scan.on || Raffle.on);
 function liveList() { const l = $('#list'); if (l && VIEWS['list_' + App.tab]) l.innerHTML = VIEWS['list_' + App.tab](); }
 document.addEventListener('focusout', () => setTimeout(() => { if (App.dirty) render(); }, 60));
-const loadView = () => `<div class="band"><h1>אבות ובנים</h1></div><div class="main"><div class="empty">${App.net === 'off' ? HOSTED ? esc(App.neterr) + '. מנסה שוב מעצמו.' : 'אין קליטה כרגע. מנסה שוב מעצמו.' : 'טוען את הנתונים'}</div></div>`;
-const deadView = () => `<div class="band"><h1>${HOSTED ? 'אין גישה' : 'הקישור לא פעיל'}</h1></div><div class="main"><p>${esc(App.dead)}</p></div>`;
+const loadView = () => App.early ? `<div class="band"><h1>עוד לא הגיע הערב</h1></div><div class="main"><p>הקישור הזה יעבוד ב${hd(App.early)}. שומרים אותו, ופותחים אותו שוב באותו ערב.</p>${backBtn()}</div>` : `<div class="band"><h1>אבות ובנים</h1></div><div class="main"><div class="empty">${App.net === 'off' ? HOSTED ? esc(App.neterr) + '. מנסה שוב מעצמו.' : 'אין קליטה כרגע. מנסה שוב מעצמו.' : 'טוען את הנתונים'}</div></div>`;
+/* המנהל שפתח בטלפון שלו קישור ששלח למישהו אחר חוזר לכניסה שלו */
+const backBtn = () => LS.get('key0') ? `<button class="btn p" data-a="back0">${ic('back')}חזרה לניהול</button>` : '';
+const deadView = () => `<div class="band"><h1>${esc(HOSTED ? 'אין גישה' : App.deadT || 'הקישור לא פעיל')}</h1></div><div class="main"><p>${esc(App.dead)}</p>${backBtn()}</div>`;
 const noKey = () => `<div class="band"><h1>ניהול אבות ובנים</h1></div><div class="main"><p>פותחים את קישור הניהול, או מדביקים אותו כאן פעם אחת.</p><form class="col" data-f="paste"><input name="u" id="pasteU" class="ltr" required aria-label="קישור ניהול" autocomplete="off"><button class="btn p big" type="submit">כניסה</button></form></div>`;
 FORM.paste = o => { const m = /k=([\w-]{12,})/.exec(o.u) || /(?:^|[^0-9a-f])([0-9a-f]{32})(?![0-9a-f])/i.exec(o.u); if (!m) return toast('זה לא קישור ניהול', { err: 1 }); LS.set('key', m[1].toLowerCase()); location.hash = '#k=' + m[1].toLowerCase(); boot(); };
 
@@ -123,22 +145,23 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (App.sh
 /* ---------- הפעלה ---------- */
 function boot() {
   /* הקישור הקצר שעל הספח, ומי שמקליד רק את הכתובת */ if (!AP && !DEMO && !HOSTED && /^(#c=.*|#join)?$/.test(location.hash)) return location.replace('horim/' + location.hash);
-  moveHome();
+  moveHome(); if (App.view) shut(1);
   const h = location.hash, m = /[#&]k=([\w-]+)/.exec(h), c = /^#c=(\d{1,4})-(\w{6})$/.exec(h);
   if (DEMO) { App.key = Demo.keys[App.demoRole]; }
   else if (HOSTED) App.key = 'hosted-admin';
-  else { App.key = h === '#join' ? 'join' : m ? m[1] : LS.get('key') || (AP === 'nihul' ? TRIAL ? Trial.keys.admin : '' : 'join'); if (m) LS.set('key', m[1]); }
-  App.by = LS.get('by') || ''; App.dead = ''; App.view = App.db = null; App.mk = null; App.role = ''; App.out = DEMO ? [] : LS.get('out:' + slot()) || []; App.tab = 'home'; App.sub = ''; App.full = true; App.claim = c ? { card: c[1], code: c[2] } : null; App.ui.cs = ''; if (h === '#join') App.ui.reg = 1;
+  else { const was = LS.get('key'); if (m && m[1] === LS.get('key0')) LS.del('key0'); else if (m && was && was !== m[1] && LS.get('view:' + was.slice(0, 10))?.role === 'admin') LS.set('key0', was); App.key = h === '#join' ? 'join' : m ? m[1] : LS.get('key') || (AP === 'nihul' ? TRIAL ? Trial.keys.admin : '' : 'join'); if (m) LS.set('key', m[1]); }
+  if (App.key && App.key === LS.get('key0')) LS.del('key0'); App.by = LS.get('by') || ''; App.dead = App.deadT = App.early = ''; App.lost = 0; App.view = App.db = null; App.mk = null; App.role = ''; App.out = DEMO ? [] : LS.get('out:' + slot()) || []; App.tab = 'home'; App.sub = ''; App.full = true; App.claim = c ? { card: c[1], code: c[2] } : null; App.ui.cs = ''; if (h === '#join') App.ui.reg = 1;
   if (!App.key) { $('#app').innerHTML = noKey(); return; }
   const v = !DEMO && LS.get('view:' + slot()); if (v) setView(v);
   render(1); flush(true).then(() => { if (App.role === 'family' && !DEMO && !HOSTED && !TRIAL) Pwa.keep(App.key); if (App.role === 'family') Study.send(); if (c && App.role && !isStaff()) FORM.cfind(App.claim); if (DEMO && App.role === 'public' && !App.claim && Demo.sample) { App.claim = Demo.sample(); render(1); } });
 }
+ACT.back0 = () => { const k = LS.get('key0'); LS.del('key0'); LS.set('key', k); if (location.hash) location.hash = ''; else boot(); };
 ACT.goJoin = () => { if (DEMO) ACT.demoRole({ v: 'join' }); else { location.hash = '#join'; } };
 if (!DEMO) addEventListener('hashchange', boot);
 addEventListener('online', () => schedule(100));
 document.addEventListener('visibilitychange', () => { if (!document.hidden && App.key && !DEMO) schedule(100); });
-if (!DEMO) setInterval(() => { if (document.hidden || !App.view) return; if (openSession() && isStaff()) schedule(0); else if (Date.now() - (App.fullAt || 0) > 3e5) flush(true); }, 15000);
+if (!DEMO) setInterval(() => { if (App.early && !document.hidden && Date.now() - App.earlyAt > 3e5) return flush(true); if (document.hidden || !App.view) return; if (isStaff() && (openSession() || App.role === 'helper')) schedule(0); else if (Date.now() - (App.fullAt || 0) > 3e5) flush(true); }, 15000);
 
 /* סרגל הדגמה */
-function demoBar() { const R = { admin: 'מנהל', helper: 'עוזר סריקה', pizza: 'אחראי פיצה', family: 'משפחה', join: 'כניסת הורה' }; $('#demo').innerHTML = '<b>הדגמה, שמות בדויים</b>' + Object.entries(R).map(([k, v]) => `<button data-a="demoRole" data-v="${k}" aria-pressed="${App.demoRole === k}">${v}</button>`).join(''); }
+function demoBar() { const R = { admin: 'מנהל', helper: 'החתמה לערב אחד', pizza: 'אחראי פיצה', family: 'משפחה', join: 'כניסת הורה' }; $('#demo').innerHTML = '<b>הדגמה, שמות בדויים</b>' + Object.entries(R).map(([k, v]) => `<button data-a="demoRole" data-v="${k}" aria-pressed="${App.demoRole === k}">${v}</button>`).join(''); }
 ACT.demoRole = d => { App.demoRole = d.v; closeSheet(true); App.ui = {}; boot(); demoBar(); scrollTo(0, 0); };

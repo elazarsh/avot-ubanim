@@ -25,7 +25,8 @@ var Core = (function () {
     grand_entries: ['id', 'grand_id', 'child_id', 'tickets', 'ts'],
     grand_wins: ['id', 'grand_id', 'child_id', 'prize', 'ts', 'by', 'canceled'],
     old_cards: ['id', 'child_id', 'date', 'src', 'ts', 'canceled', 'name', 'no', 'grade'], /* כרטיסיות נייר שהתמלאו לפני המערכת, שורה לכל שובר פיצה. בלי ילד: מחכה לשיוך */
-    merges: ['id', 'a', 'b', 'data', 'status', 'ts', 'by'] /* a אוחד לתוך b. ‏data: מה השתנה, כדי שאפשר יהיה לבטל */
+    merges: ['id', 'a', 'b', 'data', 'status', 'ts', 'by'], /* a אוחד לתוך b. ‏data: מה השתנה, כדי שאפשר יהיה לבטל */
+    access: ['id', 'name', 'role', 'day', 'draw', 'key', 'created', 'by', 'canceled'] /* קישור כניסה לאדם אחד. ‏admin: מנהל, עד שמבטלים. ‏sign: החתמה בערב אחד, day. ‏draw: גם ההגרלה השבועית. ADR 0010 */
   };
 
   /* מסרים על ערך הלימוד, אחד בשורה: כותרת | משפט | ציטוט (מקור). ניתנים לעריכה בהגדרות */
@@ -72,7 +73,7 @@ var Core = (function () {
     goal: OFF,
     show_goal: OFF,
     key_admin: 'לא לשנות ולא לשתף. הסיסמה שבתוך קישור הניהול. מי שמחזיק בה רואה ומשנה הכול.',
-    key_helper: 'לא לשנות כאן. הסיסמה שבתוך קישור עוזר הסריקה. מחליפים באפליקציה: עוד, קישורים והרשאות.',
+    key_helper: 'לא לשנות כאן. כבר לא בשימוש: נותנים הרשאה לכל אדם בנפרד, באפליקציה: עוד, קישורים והרשאות.',
     key_pizza: 'לא לשנות כאן. הסיסמה שבתוך קישור אחראי הפיצה. מחליפים באפליקציה: עוד, קישורים והרשאות.',
     key_claim: 'לא לשנות. ממנו נוצרים הקודים שעל הספחים. שינוי יבטל את כל הספחים שכבר הודפסו.',
     push_key: 'לא לשנות. מפתח סודי של ההתראות. שינוי יכבה את ההתראות אצל כל ההורים.',
@@ -81,7 +82,7 @@ var Core = (function () {
   };
   var PUBLIC = ['program', 'every', 'reward', 'when', 'announcement', 'manager', 'manager_phone', 'pay_link', 'pay_name',
     'donate_text', 'grades', 'parent_progress', 'join_open', 'topics', 'push_pub', 'siyum_text', 'levels', 'iluy', 'values'];
-  var KEYS = ['key_admin', 'key_helper', 'key_pizza'], SECRETS = ['key_claim', 'push_key']; /* הסודות: קוד הספחים וחתימת ההתראות */
+  var KEYS = ['key_admin', 'key_pizza'], SECRETS = ['key_claim', 'push_key']; /* הסודות: קוד הספחים וחתימת ההתראות */
 
   /* ---------- עזר ---------- */
   function fail(msg) { var e = new Error(msg); e.user = true; throw e; }
@@ -379,9 +380,16 @@ var Core = (function () {
   /* ---------- פעולות ---------- */
   var A = {};
   function act(name, roles, run) { A[name] = { roles: roles, run: run }; }
-  var ADM = ['admin'], STAFF = ['admin', 'helper'];
+  /* helper: מי שקיבל קישור להחתמה בערב אחד. מותר לו רק מה שכאן, ורק בערב שלו. ADR 0010 */
+  var ADM = ['admin'], STAFF = ['admin', 'helper'], SIGN = ['card.scan', 'att.mark', 'att.unmark', 'child.add', 'child.old', 'child.card'], DRAW = ['draw.win', 'draw.void'];
+  function onlyTonight(db, a, ctx) {
+    var p = ctx.pass, d = a.data || {}, id = a.type === 'draw.void' ? (get(db, 'draws', d.id) || {}).session_id : d.session_id, s = id && get(db, 'sessions', id);
+    if (!p || p.role !== 'sign' || (SIGN.indexOf(a.type) < 0 && !(p.draw === '1' && DRAW.indexOf(a.type) >= 0))) fail('אין הרשאה לפעולה הזאת');
+    if (id && (!s || s.date !== p.day)) fail('הקישור הזה הוא לערב אחר');
+    if (ctx.late && a.day !== p.day) fail('הערב כבר הסתיים');
+  }
 
-  act('session.open', STAFF, function (db, d, c) {
+  act('session.open', ADM, function (db, d, c) {
     var day = date(d.date), id = 's_' + c.id;
     if (get(db, 'sessions', id)) return { id: id };
     var same = db.sessions.filter(function (s) { return s.status === 'open'; })[0];
@@ -393,7 +401,7 @@ var Core = (function () {
   });
   act('session.update', ADM, function (db, d, c) {
     var s = need(db, 'sessions', d.id), u = { id: s.id };
-    if (d.date !== undefined) u.date = date(d.date);
+    if (d.date !== undefined) { u.date = date(d.date); if (u.date !== s.date) db.access.forEach(function (p) { if (p.role === 'sign' && live(p) && p.day === s.date) put(db, c, 'access', { id: p.id, day: u.date }); }); } /* הערב זז, והקישורים שנשלחו אליו זזים איתו */
     if (d.topic !== undefined) u.topic = clean(d.topic);
     if (d.note !== undefined) u.note = clean(d.note, 300);
     if (d.book_id !== undefined) { if (d.book_id) need(db, 'books', d.book_id); u.book_id = d.book_id; }
@@ -408,7 +416,7 @@ var Core = (function () {
     }
     put(db, c, 'sessions', u);
   });
-  act('session.close', STAFF, function (db, d, c) { need(db, 'sessions', d.id); put(db, c, 'sessions', { id: d.id, status: 'closed', closed: c.ts }); });
+  act('session.close', ADM, function (db, d, c) { need(db, 'sessions', d.id); put(db, c, 'sessions', { id: d.id, status: 'closed', closed: c.ts }); });
 
   act('att.mark', STAFF, function (db, d, c) {
     var s = need(db, 'sessions', d.session_id, 'הערב לא נמצא'), k = need(db, 'children', d.child_id, 'הילד לא נמצא');
@@ -771,13 +779,13 @@ var Core = (function () {
   act('grand.close', ADM, function (db, d, c) { var g = need(db, 'grands', d.id); if (g.status === 'done') return; if (g.status !== 'open') fail('ההגרלה לא פתוחה'); put(db, c, 'grands', { id: g.id, status: 'done', closed: c.ts }); });
   act('grand.cancel', ADM, function (db, d, c) { need(db, 'grands', d.id); grandWins(db, d.id).forEach(function (w) { put(db, c, 'grand_wins', { id: w.id, canceled: c.ts }); }); put(db, c, 'grands', { id: d.id, status: 'canceled' }); });
 
-  act('pizza.give', ['admin', 'helper', 'pizza'], function (db, d, c) {
+  act('pizza.give', ['admin', 'pizza'], function (db, d, c) {
     var k = need(db, 'children', d.child_id), x = stats(db).by.get(k.id), n = int(d.milestone) || (x.given + 1) * int(setting(db, 'every'), 10), id = k.id + '|' + n, ex = get(db, 'pizzas', id);
     if (ex && live(ex)) return { dup: true };
     if (x.owed < 1) fail(kidName(k) + ' לא זכאי כרגע');
     put(db, c, 'pizzas', { id: id, child_id: k.id, milestone: String(n), ts: c.ts, by: c.by, canceled: '' });
   });
-  act('pizza.undo', ['admin', 'helper', 'pizza'], function (db, d, c) { need(db, 'pizzas', d.id); put(db, c, 'pizzas', { id: d.id, canceled: c.ts }); });
+  act('pizza.undo', ['admin', 'pizza'], function (db, d, c) { need(db, 'pizzas', d.id); put(db, c, 'pizzas', { id: d.id, canceled: c.ts }); });
 
   act('donation.add', ['admin', 'family'], function (db, d, c) {
     var id = 'n_' + c.id; if (get(db, 'donations', id)) return;
@@ -853,12 +861,19 @@ var Core = (function () {
       put(db, c, 'settings', { key: k, value: v });
     });
   });
-  act('key.rotate', ADM, function (db, d, c) { if (['key_helper', 'key_pizza'].indexOf(d.key) < 0) fail('מפתח לא מוכר'); put(db, c, 'settings', { key: d.key, value: c.token(d.key) }); });
+  /* הרשאות לפי אדם. הקישור הראשי נותן כל הרשאה. מי שקיבל ניהול נותן רק החתמה לערב, כדי שניהול לא יעבור הלאה בלי לדעת */
+  act('access.add', ADM, function (db, d, c) {
+    var id = 'a_' + c.id, adm = d.role === 'admin', name = clean(d.name, 30), day = adm ? '' : date(d.day); if (get(db, 'access', id)) return { id: id };
+    if (!name) fail('כותבים למי הקישור'); if (adm && c.pass) fail('רק מהקישור הראשי נותנים הרשאת מנהל'); if (!adm && day < c.day) fail('התאריך הזה כבר עבר');
+    put(db, c, 'access', { id: id, name: name, role: adm ? 'admin' : 'sign', day: day, draw: !adm && d.draw && d.draw !== '0' ? '1' : '', key: c.token('pass'), created: c.ts, by: c.by, canceled: '' }); return { id: id };
+  });
+  act('access.end', ADM, function (db, d, c) { var p = need(db, 'access', d.id); if (p.role === 'admin' && c.pass) fail('רק מהקישור הראשי מבטלים הרשאת מנהל'); if (live(p)) put(db, c, 'access', { id: p.id, canceled: c.ts }); });
+  act('key.rotate', ADM, function (db, d, c) { if (['key_pizza'].indexOf(d.key) < 0) fail('מפתח לא מוכר'); put(db, c, 'settings', { key: d.key, value: c.token(d.key) }); });
 
   /* ליומן נכנסים רק מזהים ומצבים. שמות, טלפונים וטקסט חופשי לא, כדי שמחיקת פרטים לבקשת הורה תהיה מלאה */
   function logDetail(d, out) {
     var o = {};
-    ['id', 'child_id', 'grand_id', 'session_id', 'book_id', 'family_id', 'card', 'date', 'status', 'approve', 'units', 'override', 'milestone', 'key', 'type', 'from', 'to', 'topic', 'audience', 'stamps', 'full', 'undo', 'opening', 'a', 'b'].forEach(function (k) { if (d[k] !== undefined && d[k] !== '' && typeof d[k] !== 'object') o[k] = String(d[k]).slice(0, 60); });
+    ['id', 'child_id', 'grand_id', 'session_id', 'book_id', 'family_id', 'card', 'date', 'status', 'approve', 'units', 'override', 'milestone', 'key', 'type', 'from', 'to', 'topic', 'audience', 'stamps', 'full', 'undo', 'opening', 'a', 'b', 'role', 'day'].forEach(function (k) { if (d[k] !== undefined && d[k] !== '' && typeof d[k] !== 'object') o[k] = String(d[k]).slice(0, 60); });
     if (!o.id && !o.child_id && out && out.id) o.id = String(out.id);
     return o;
   }
@@ -867,8 +882,9 @@ var Core = (function () {
   function run(db, a, ctx) {
     var def = A[a.type]; if (!def) fail('פעולה לא מוכרת');
     if (def.roles.indexOf(ctx.role) < 0) fail('אין הרשאה לפעולה הזאת');
+    if (ctx.role === 'helper') onlyTonight(db, a, ctx);
     if (!/^[\w-]{6,40}$/.test(a.id || '')) fail('מזהה פעולה לא תקין');
-    var c = { id: a.id, role: ctx.role, by: ctx.by || ctx.role, familyId: ctx.familyId, changes: ctx.changes, token: ctx.token || function (s) { return 'tmp_' + a.id + s; }, offlineSafe: ctx.offlineSafe };
+    var c = { id: a.id, role: ctx.role, by: ctx.by || ctx.role, familyId: ctx.familyId, pass: ctx.pass, changes: ctx.changes, token: ctx.token || function (s) { return 'tmp_' + a.id + s; }, offlineSafe: ctx.offlineSafe };
     c.ts = a.ts && Math.abs(new Date(a.ts) - new Date(ctx.now)) < 14 * 864e5 ? a.ts : ctx.now;
     c.now = ctx.now; c.day = isDate(a.day) ? a.day : c.ts.slice(0, 10);
     var out = def.run(db, a.data || {}, c) || {};
@@ -876,13 +892,21 @@ var Core = (function () {
     return out;
   }
 
-  function auth(db, key) {
+  function dayPlus(day, n) { return new Date(Date.parse(day + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
+  /* on: פעיל. early: הערב עוד לא הגיע. over: הערב נסגר או עבר. off: בוטל. ערב שנמשך אחרי חצות עדיין פעיל */
+  function passState(db, p, day) {
+    if (!live(p)) return 'off'; if (p.role === 'admin') return 'on'; if (day < p.day) return 'early';
+    var l = db.sessions.filter(function (s) { return s.date === p.day && s.status !== 'canceled'; });
+    if (l.some(function (s) { return s.status === 'open'; })) return day <= dayPlus(p.day, 1) ? 'on' : 'over'; return day === p.day && !l.length ? 'on' : 'over';
+  }
+  function auth(db, key, day) {
     key = String(key || '');
     if (key === 'join') return { role: 'public', by: 'הרשמה' };
     if (key.length < 12) return null;
     if (key === setting(db, 'key_admin')) return { role: 'admin', by: 'מנהל' };
-    if (key === setting(db, 'key_helper')) return { role: 'helper', by: 'עוזר' };
     if (key === setting(db, 'key_pizza')) return { role: 'pizza', by: 'אחראי פיצה' };
+    var p = db.access.filter(function (x) { return x.key === key; })[0];
+    if (p) return { role: p.role === 'admin' ? 'admin' : 'helper', by: p.name, pass: p, state: passState(db, p, day) };
     var f = db.families.filter(function (x) { return x.token === key && x.status === 'active'; })[0];
     return f ? { role: 'family', familyId: f.id, by: 'הורה' } : null;
   }
@@ -935,16 +959,17 @@ var Core = (function () {
   }
   function levels(s) { var d = LEVELS.split(','), l = String(s || '').split(','); return d.map(function (x, i) { return (l[i] || '').trim() || x; }); }
   function view(db, ctx) {
-    var v = { role: ctx.role, settings: pub(db) }, st;
+    var v = { role: ctx.role, settings: pub(db) }, st; if (ctx.pass) v.me = pick(ctx.pass, ['name', 'role', 'day', 'draw']);
     if (ctx.role === 'public') return v;
     if (ctx.role === 'admin') {
       var d = {}; for (var t in TABLES) if (t !== 'log' && t !== 'subs') d[t] = db[t];
-      d.settings = db.settings.filter(function (s) { return s.key !== 'push_key'; });
+      d.settings = db.settings.filter(function (s) { return s.key !== 'push_key' && !(ctx.pass && s.key === 'key_admin'); });
+      if (ctx.pass) d.access = db.access.filter(function (p) { return p.role === 'sign'; }); /* הקישור הראשי וקישורי מנהל אחרים לא נחשפים למי שקיבל ניהול */
       v.subs = db.subs.filter(function (s) { return s.status === 'active'; }).map(function (s) { return pick(s, ['family_id', 'topics']); });
       v.db = d; v.log = db.log.slice(-60).reverse(); return v;
     }
     if (ctx.role === 'helper') {
-      v.db = empty(); v.db.settings = db.settings.filter(function (s) { return KEYS.concat(SECRETS).indexOf(s.key) < 0; });
+      v.db = empty(); v.db.settings = db.settings.filter(function (s) { return KEYS.concat(SECRETS, 'key_helper').indexOf(s.key) < 0; });
       v.db.children = db.children.filter(function (k) { return k.status !== 'erased' && k.status !== 'merged'; }).map(function (k) { var r = pick(k, TABLES.children); r.family_id = r.grade = r.grade_on = r.sex = ''; return r; });
       ['cards', 'books', 'sessions', 'attendance', 'draws', 'pizzas'].forEach(function (t2) { v.db[t2] = db[t2]; });
       v.db.grands = db.grands.map(function (g, i) { return { id: String(i), date: g.date, prizes: '', status: g.status, opened: g.opened, closed: '', by: '', opened_on: g.opened_on }; }); /* רק מתי, כדי שלא יוצע לו להגריל */
@@ -982,15 +1007,20 @@ var Core = (function () {
 
   /* נקודת כניסה אחת לשרת: זיהוי, הרצת פעולות, תשובה */
   function handle(db, req, env) {
-    var ctx = auth(db, req.key);
+    var day = env.day || String(env.now).slice(0, 10), ctx = auth(db, req.key, day), acts = req.actions || [];
     if (!ctx) return { ok: false, error: 'auth', message: 'הקישור לא תקין או שהוחלף. מבקשים קישור חדש מהאחראי' };
+    if (ctx.state === 'off') return { ok: false, error: 'auth', ended: 'off', message: 'האחראי ביטל את הקישור הזה. אם צריך, מבקשים ממנו חדש.' };
+    if (ctx.state === 'early') return { ok: false, error: 'early', day: ctx.pass.day, message: 'הקישור יעבוד ביום של הערב.' };
+    /* הערב נגמר. חתימות שנעשו בו בלי קליטה עוד מתקבלות שלושה ימים, ושום נתון לא חוזר */
+    if (ctx.state === 'over') { ctx.late = true; if (!acts.length || day > dayPlus(ctx.pass.day, 3)) return { ok: false, error: 'auth', ended: 'over', message: 'הקישור היה לערב הזה בלבד. תודה על העזרה!' }; }
     ctx.now = env.now; ctx.token = env.token; ctx.changes = new Map(); ctx.offlineSafe = true;
-    if (req.by && ctx.role !== 'family' && ctx.role !== 'public') ctx.by = ctx.by + ' · ' + clean(req.by, 20);
+    if (req.by && !ctx.pass && ctx.role !== 'family' && ctx.role !== 'public') ctx.by = ctx.by + ' · ' + clean(req.by, 20);
     if (req.inbox) return ctx.role === 'family' ? { ok: true, role: 'family', messages: pushed(db, ctx.familyId, req.sub, env.now) } : { ok: false, error: 'auth', message: '' }; /* בשביל ההתראה: בלי שום נתון אחר */
-    var results = (req.actions || []).slice(0, ctx.role === 'public' ? 1 : ctx.role === 'family' ? 5 : 300).map(function (a) {
+    var results = acts.slice(0, ctx.role === 'public' ? 1 : ctx.role === 'family' ? 5 : 300).map(function (a) {
       try { return { id: a.id, ok: true, out: run(db, a, ctx) }; } catch (e) { return { id: a && a.id, ok: false, error: e.user ? e.message : 'שגיאה: ' + e.message }; }
     });
     var out = { ok: true, role: ctx.role, results: results, changes: Array.from(ctx.changes.values()) };
+    if (ctx.late) { out.ended = 'over'; out.message = 'הקישור היה לערב הזה בלבד. תודה על העזרה!'; return out; }
     /* דופק: בזמן ערב פתוח שולחים רק את מה שהשתנה בערב הזה, כדי לא להעמיס על הקליטה */
     if (req.pulse && (ctx.role === 'admin' || ctx.role === 'helper')) {
       out.pulse = { session: get(db, 'sessions', req.pulse) || null, kids: db.children.length, attendance: db.attendance.filter(function (a) { return a.session_id === req.pulse; }), draws: db.draws.filter(function (x) { return x.session_id === req.pulse; }) };
@@ -1042,7 +1072,7 @@ var Core = (function () {
     return T;
   }
 
-  return { TABLES: TABLES, DEFAULTS: DEFAULTS, ABOUT: ABOUT, KEYS: KEYS, empty: empty, get: get, put: put, setting: setting, run: run, handle: handle, auth: auth, view: view, stats: stats, bookReport: bookReport,
+  return { TABLES: TABLES, DEFAULTS: DEFAULTS, ABOUT: ABOUT, KEYS: KEYS, empty: empty, get: get, put: put, setting: setting, run: run, handle: handle, auth: auth, passState: passState, view: view, stats: stats, bookReport: bookReport,
     plan: plan, span: span, spanItems: spanItems, spanLabel: spanLabel, chunk: chunk, pack: pack, unpack: unpack, nextStudy: nextStudy, books: cat, heb: heb,
     present: present, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, grandOn: grandOn, nextGrand: nextGrand, childByCard: childByCard, family: family, road: road, levels: levels, values: values, shelf: shelf, trend: trend, schoolYear: schoolYear, hebYear: hebYear, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, splitName: splitName, find: find, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
 })();
