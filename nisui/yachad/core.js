@@ -10,7 +10,7 @@ var Core = (function () {
     settings: ['key', 'value', 'about'],
     families: ['id', 'name', 'parent1', 'phone1', 'parent2', 'phone2', 'token', 'status', 'consent', 'note', 'created', 'email'],
     children: ['id', 'family_id', 'first', 'last', 'grade', 'card', 'opening', 'joined', 'status', 'food_note', 'note', 'created', 'merged_into', 'old_in', 'sex', 'grade_on'],
-    cards: ['id', 'child_id', 'status', 'issued', 'replaced_by'],
+    cards: ['id', 'child_id', 'status', 'issued', 'replaced_by', 'turn'],
     books: ['id', 'name', 'unit', 'units', 'start', 'end', 'siyum', 'rule', 'threshold', 'status', 'plan', 'first', 'pos', 'pace', 'day', 'next_date', 'next_from', 'next_to'],
     sessions: ['id', 'date', 'book_id', 'topic', 'status', 'opened', 'closed', 'note', 'from', 'to'],
     attendance: ['id', 'session_id', 'child_id', 'ts', 'method', 'by', 'canceled'],
@@ -154,7 +154,9 @@ var Core = (function () {
   }
   var AB = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; /* בלי תווים שמתבלבלים: 0 O 1 I L */
   function claimCode(secret, n) { return sha256((secret + ':' + int(n)).split('').map(function (x) { return x.charCodeAt(0) & 255; })).slice(0, 6).map(function (b) { return AB.charAt(b % 31); }).join(''); }
-  function codeOk(db, card, given) { var s = setting(db, 'key_claim'), n = int(card); return !!s && n > 0 && n <= 9999 && claimCode(s, n) === String(given || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  /* FR-717: הקוד של הכרטיס עכשיו. turn הוא מזהה האיפוס האחרון, ובלי איפוס הוא ריק והקוד הוא זה שעל הספח. הקוד עצמו לא נשמר בשום מקום */
+  function cardCode(db, card) { var s = setting(db, 'key_claim'), x = get(db, 'cards', int(card)); return s ? claimCode(s + (x && x.turn ? ':' + x.turn : ''), card) : ''; }
+  function codeOk(db, card, given) { var n = int(card), k = n > 0 && n <= 9999 ? cardCode(db, n) : ''; return !!k && k === String(given || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
   var NOPE = 'הפרטים לא תואמים. בודקים את המספר ואת הקוד שעל הספח'; /* אותה תשובה תמיד, כדי לא לגלות אם הכרטיס קיים */
   function peek(db, q) {
     if (!codeOk(db, q.card, q.code)) return { ok: false };
@@ -185,22 +187,26 @@ var Core = (function () {
   function live(r) { return !r.canceled; }
   function kidName(k) { return k ? (k.first + ' ' + k.last).trim() || 'כרטיס ' + k.card : ''; }
 
-  function nextCard(db, from) { var n = from || 1; while (get(db, 'cards', n)) n++; return n; }
+  /* status free: כרטיס שניתן בטעות וחזר לערימה. FR-217 */
+  function nextCard(db, from) { var n = from || 1; while (childByCard(db, n).state !== 'free') n++; return n; }
+  /* FR-219: כמה כרטיסים ריקים נשארו מאלה שהודפסו */
+  function pile(db) { var p = int(setting(db, 'printed')), n = 0; for (var i = 1; i <= p; i++) if (childByCard(db, i).state === 'free') n++; return n; }
   function childByCard(db, n) {
     var c = get(db, 'cards', n);
-    if (!c) return { state: 'free' };
+    if (!c || c.status === 'free') return { state: 'free' };
     var k = get(db, 'children', c.child_id);
     return { state: c.status === 'replaced' ? 'replaced' : !k || k.status === 'erased' ? 'void' : 'ok', child: k, card: c };
   }
   function assignCard(db, c, child, wanted) {
     var n = wanted ? int(wanted) : nextCard(db);
     if (n < 1 || n > 9999) fail('מספר כרטיס לא תקין');
-    var ex = get(db, 'cards', n);
+    var ex = get(db, 'cards', n); if (ex && ex.status === 'free') ex = null;
     if (ex && ex.child_id !== child.id) {
       if (c.offlineSafe) n = nextCard(db); else fail('כרטיס ' + n + ' כבר שייך ל' + kidName(get(db, 'children', ex.child_id)));
+      ex = null;
     }
     if (child.card && int(child.card) !== n && get(db, 'cards', child.card)) put(db, c, 'cards', { id: String(child.card), status: 'replaced', replaced_by: String(n) });
-    put(db, c, 'cards', { id: String(n), child_id: child.id, status: 'active', issued: c.day, replaced_by: '' });
+    put(db, c, 'cards', { id: String(n), child_id: child.id, status: 'active', issued: ex ? ex.issued : c.day, replaced_by: '' });
     put(db, c, 'children', { id: child.id, card: String(n) });
     return n;
   }
@@ -394,7 +400,7 @@ var Core = (function () {
   var A = {};
   function act(name, roles, run) { A[name] = { roles: roles, run: run }; }
   /* helper: מי שקיבל קישור להחתמה בערב אחד. מותר לו רק מה שכאן, ורק בערב שלו. ADR 0010 */
-  var ADM = ['admin'], STAFF = ['admin', 'helper'], SIGN = ['card.scan', 'att.mark', 'att.unmark', 'child.add', 'child.old', 'child.card'], DRAW = ['draw.win', 'draw.void'];
+  var ADM = ['admin'], STAFF = ['admin', 'helper'], SIGN = ['card.scan', 'att.mark', 'att.unmark', 'child.add', 'child.old', 'child.card', 'card.back'], DRAW = ['draw.win', 'draw.void'];
   function onlyTonight(db, a, ctx) {
     var p = ctx.pass, d = a.data || {}, id = a.type === 'draw.void' ? (get(db, 'draws', d.id) || {}).session_id : d.session_id, s = id && get(db, 'sessions', id);
     if (!p || p.role !== 'sign' || (SIGN.indexOf(a.type) < 0 && !(p.draw === '1' && DRAW.indexOf(a.type) >= 0))) fail('אין הרשאה לפעולה הזאת');
@@ -553,6 +559,11 @@ var Core = (function () {
       put(db, c, 'requests', { id: 'q_' + c.id, type: 'resend', family_id: f.id, child_id: '', payload: '{}', status: f.email ? 'mail' : 'open', ts: c.ts });
     return {};
   });
+  /* FR-717: ההורה שכח את הקוד או איבד את הספח. המזהה של הפעולה הוא האיפוס, ולכן שליחה חוזרת נותנת אותו קוד. מי שכבר מחובר נשאר מחובר */
+  act('card.reset', ADM, function (db, d, c) {
+    var n = int(d.card), r = childByCard(db, n); if (r.state !== 'ok' || ['active', 'inactive'].indexOf(r.child.status) < 0) fail('הכרטיס לא פעיל'); if (!setting(db, 'key_claim')) fail('אין קודים במערכת הזאת');
+    put(db, c, 'cards', { id: String(n), turn: c.id }); return { card: n };
+  });
   act('family.email', ['family'], function (db, d, c) { put(db, c, 'families', { id: c.familyId, email: email(d.email) }); });
   act('child.rename', ['family'], function (db, d, c) {
     var k = need(db, 'children', d.id); if (k.family_id !== c.familyId || k.status === 'merged' || k.status === 'erased') fail('אין הרשאה');
@@ -706,7 +717,19 @@ var Core = (function () {
     if (d.same && words(o.name).length > 1) l = l.concat(db.old_cards.filter(function (x) { return x.id !== o.id && live(x) && !x.child_id && sameName(x.name, o.name); }));
     l.forEach(function (x) { gradeFrom(db, c, put(db, c, 'old_cards', { id: x.id, child_id: k.id, canceled: '' })); }); return { n: l.length };
   });
-  act('child.card', STAFF, function (db, d, c) { return { card: assignCard(db, c, need(db, 'children', d.id), d.card) }; });
+  /* FR-215: כרטיס במקום זה שאבד. פנייה פתוחה של ההורה על אותו כרטיס נסגרת */
+  act('child.card', STAFF, function (db, d, c) {
+    var k = need(db, 'children', d.id), n = assignCard(db, c, k, d.card);
+    db.requests.filter(function (r) { return r.type === 'lost' && r.status === 'open' && r.child_id === k.id; }).forEach(function (r) { put(db, c, 'requests', { id: r.id, status: 'approved', handled: c.ts, by: c.by }); });
+    return { card: n };
+  });
+  /* FR-217: הכרטיס ניתן לילד הלא נכון. באותו יום בלבד: הישן שלו חוזר לעבוד, והחדש חוזר לערימה כאילו לא ניתן */
+  act('card.back', STAFF, function (db, d, c) {
+    var n = int(d.card), r = childByCard(db, n), old = r.state === 'ok' && String(r.child.card) === String(n) && r.card.issued === c.day && db.cards.filter(function (x) { return x.status === 'replaced' && String(x.replaced_by) === String(n) && x.child_id === r.child.id; })[0];
+    if (!old) fail('אי אפשר לבטל את ההחלפה הזאת');
+    put(db, c, 'cards', { id: String(old.id), status: 'active', replaced_by: '' }); put(db, c, 'children', { id: r.child.id, card: String(old.id) });
+    put(db, c, 'cards', { id: String(n), child_id: '', status: 'free', issued: '', replaced_by: '', turn: '' }); return { card: int(old.id) };
+  });
   act('child.erase', ADM, function (db, d, c) {
     /* מחיקת פרטים אישיים לבקשת הורה. הנוכחות נשארת כמספר בלי שם */
     var k = need(db, 'children', d.id), f = k.family_id, k0 = { first: k.first, last: k.last };
@@ -992,7 +1015,7 @@ var Core = (function () {
     if (ctx.role === 'helper') {
       v.db = empty(); v.db.settings = db.settings.filter(function (s) { return KEYS.concat(SECRETS, 'key_helper').indexOf(s.key) < 0; });
       v.db.children = db.children.filter(function (k) { return k.status !== 'erased' && k.status !== 'merged'; }).map(function (k) { var r = pick(k, TABLES.children); r.family_id = r.grade = r.grade_on = r.sex = ''; return r; });
-      ['cards', 'books', 'sessions', 'attendance', 'draws', 'pizzas'].forEach(function (t2) { v.db[t2] = db[t2]; });
+      ['cards', 'books', 'sessions', 'attendance', 'draws', 'pizzas'].forEach(function (t2) { v.db[t2] = db[t2]; }); v.db.cards = db.cards.map(function (x) { return pick(x, ['id', 'child_id', 'status', 'issued', 'replaced_by']); });
       v.db.grands = db.grands.map(function (g, i) { return { id: String(i), date: g.date, prizes: '', status: g.status, opened: g.opened, closed: '', by: '', opened_on: g.opened_on }; }); /* רק מתי, כדי שלא יוצע לו להגריל */
       return v;
     }
@@ -1106,6 +1129,6 @@ var Core = (function () {
 
   return { TABLES: TABLES, DEFAULTS: DEFAULTS, ABOUT: ABOUT, KEYS: KEYS, empty: empty, get: get, put: put, setting: setting, run: run, ED: ED, handle: handle, auth: auth, passState: passState, view: view, stats: stats, bookReport: bookReport,
     plan: plan, span: span, spanItems: spanItems, spanLabel: spanLabel, chunk: chunk, pack: pack, unpack: unpack, nextStudy: nextStudy, books: cat, heb: heb,
-    present: present, donors: donors, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, grandOn: grandOn, nextGrand: nextGrand, childByCard: childByCard, family: family, road: road, levels: levels, values: values, shelf: shelf, trend: trend, schoolYear: schoolYear, hebYear: hebYear, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, splitName: splitName, find: find, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
+    present: present, donors: donors, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, grandOn: grandOn, nextGrand: nextGrand, childByCard: childByCard, family: family, road: road, levels: levels, values: values, shelf: shelf, trend: trend, schoolYear: schoolYear, hebYear: hebYear, nextCard: nextCard, pile: pile, claimCode: claimCode, cardCode: cardCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, splitName: splitName, find: find, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

@@ -29,10 +29,10 @@ const Sharp = {
   }
 };
 const Scan = {
-  on: false, seen: new Map(), fresh: 0, last: null, marks: [], pad: '',
+  on: false, seen: new Map(), fresh: 0, last: null, marks: [], pad: '', /* swap: הילד שמקבל עכשיו כרטיס במקום זה שאבד */ swap: '',
   async open() {
     const s = openSession(); if (!s) return toast('קודם פותחים ערב', { err: 1 });
-    this.on = true; this.last = null; this.fresh = 0; this.marks = []; this.hold = null; this.free = 0; this.spot = []; this.seen.clear(); this.bads = new Map(); this.good = 0; this.padOn = false; this.pad = ''; fullView(); tone(1, .01, 0, 'sine', .001);
+    this.on = true; this.last = null; this.fresh = 0; this.marks = []; this.swap = ''; this.hold = null; this.free = 0; this.spot = []; this.seen.clear(); this.bads = new Map(); this.good = 0; this.padOn = false; this.pad = ''; fullView(); tone(1, .01, 0, 'sine', .001);
     const e = this.el = document.createElement('div'); e.className = 'scan'; e.innerHTML = `<div class="hd"><button class="x" data-a="scanClose" aria-label="סיום סריקה">${ic('x')}</button><div style="text-align:center"><b id="scN"></b><div class="sm"><span id="scT"></span> ${envTag(1)}</div></div><button class="x hide" id="scL" data-a="scanTorch" aria-label="פנס">${ic('torch')}</button><button class="x" data-a="refresh" aria-label="רענון, מה שאחרים סימנו">${ic('again')}</button></div><div class="view"><video playsinline muted></video><div class="fr"></div><div class="empty hide" id="scE" style="position:absolute;inset:0;display:grid;place-content:center;gap:12px;color:#fff"></div></div><div class="ft"></div>`;
     document.body.append(e); this.paint();
     if (DEMO) return Sim.start($('.view', e));
@@ -108,7 +108,7 @@ const Scan = {
   },
   /* sure: כבר ענו שזה ילד חדש, והשם יושלם אחר כך */
   mark(n, method, sure) {
-    const s = openSession(); if (!s) return; const r = Core.childByCard(App.db, n), k = r.child;
+    const s = openSession(); if (!s) return; if (this.swap && kid(this.swap)) return this.trade(n, method); const r = Core.childByCard(App.db, n), k = r.child;
     if (r.state === 'free' && method === 'scan' && Core.unprinted(App.db, n)) { fx.bad(); return this.say('bad', n, 'הכרטיס לא הודפס אצלנו', 'אף אחד לא סומן. אם הוא אמיתי, לוחצים ״לפי מספר״ ומקלידים'); }
     const fresh = r.state === 'free'; if (fresh && !sure) return this.askNew(n, method);
     if (r.state === 'void' || (r.state === 'replaced' && (!k || k.status === 'erased'))) { fx.bad(); return this.say('bad', n, 'הכרטיס מבוטל', 'נותנים לילד כרטיס חדש'); }
@@ -119,21 +119,30 @@ const Scan = {
     this.marks.push(k.id); pz ? fx.pizza() : nr ? fx.near() : fx.ok(); this.say(pz ? 'pizza' : nr ? 'near' : 'ok', k.card, Core.kidName(k), stampMsg(x), k.id);
     const w = $('.view', this.el); w.classList.add('hit'); clearTimeout(this.ht); this.ht = setTimeout(() => w.classList.remove('hit'), 160); App.dirty = true;
   },
+  /* 002 FR-216: הכרטיס הבא שנסרק הוא הכרטיס החדש. עד אז לא נסרק אף ילד אחר */
+  trade(n, method) {
+    const id = this.swap, same = +kid(id).card === n, no = !same && swapNo(id, n, method); if (no) { fx.bad(); return this.say('bad', n, ...no); }
+    this.swap = ''; Nav.soon(); if (same) return this.mark(n, method); const w = swapCard(id, n, method); w ? this.traded(w) : this.paint();
+  },
+  traded(w) {
+    const k = kid(w.id), x = st().by.get(w.id), pz = w.marked && filled(x); this.marks.push(w); this.seen.set(w.card, Date.now()); App.dirty = true; pz ? fx.pizza() : fx.ok();
+    this.say(pz ? 'pizza' : 'new', w.card, Core.kidName(k), 'הכרטיס הוחלף. ' + (w.marked ? stampMsg(x) : 'כבר מסומן הערב'), w.id);
+  },
   /* FR-024: הכרטיס לא שייך לאף ילד. שואלים אם להקים ילד חדש, ועד התשובה לא נסרק אף אחד */
   askNew(n, method) {
-    fx.near(); openSheet({ title: 'כרטיס ' + n, o: { card: n, method }, bye: () => this.seen.set(n, Date.now()), html: () => `<p class="lead">הכרטיס הזה עוד לא שייך לאף ילד. להקים ילד חדש?</p><button class="btn p big" data-a="newKid">${ic('plus')}כן, וכותבים את השם עכשיו</button>${S('auto_card') === '1' ? '<button class="btn" data-a="newAnon">כן, וההורה ישלים את השם מהבית</button>' : ''}<button class="btn" data-a="attach" data-v="${n}">זה כרטיס חדש לילד שכבר רשום</button><button class="btn" data-a="closeSheet">לא להקים</button>` });
+    fx.near(); openSheet({ title: 'כרטיס ' + n, o: { card: n, method }, bye: () => this.seen.set(n, Date.now()), html: () => `<p class="lead">הכרטיס הזה עוד לא שייך לאף ילד. להקים ילד חדש?</p><button class="btn p big" data-a="newKid">${ic('plus')}כן, וכותבים את השם עכשיו</button>${S('auto_card') === '1' ? '<button class="btn" data-a="newAnon">כן, וההורה ישלים את השם מהבית</button>' : ''}<button class="btn" data-a="attach" data-v="${n}">${ic('card')}לא, זה במקום כרטיס שאבד</button><button class="btn" data-a="closeSheet">לא להקים</button>` });
   },
   /* id: הילד שנסרק עכשיו. לפיו מוצע לקלוט את הכרטיסייה הישנה שלו */
   say(c, n, a, b, id) { this.last = { c, n, a, b, id }; this.paint(); },
   paint() {
     if (!this.on) return; const s = openSession(); if (!s) return this.close(); const n = Core.present(App.db, s.id).length;
     $('#scN').textContent = n; $('#scT').textContent = 'הגיעו הערב' + (this.fresh ? ', ' + plural(this.fresh, 'אחד חדש', 'חדשים') : '');
-    const l = this.last, p = this.pad && Core.childByCard(App.db, this.pad);
-    $('.ft', this.el).innerHTML = `<div class="last ${l ? l.c : ''}" role="status">${l ? `<span class="num">${esc(l.n)}</span><div class="grow"><b>${esc(l.a)}</b><span class="sm">${esc(l.b)}</span></div>${l.id && oldAsk(l.id) ? `<button class="btn y s" data-a="oldNow" data-v="${esc(l.id)}">${ic('plus')}כרטיסייה ישנה</button>` : ''}` : '<span>כרטיס אחד באמצע הריבוע. רואים את השם, ועוברים לבא</span>'}</div>
+    const l = this.last, p = this.pad && Core.childByCard(App.db, this.pad), sw = this.swap && kid(this.swap); if (!sw) this.swap = '';
+    $('.ft', this.el).innerHTML = `${sw ? `<div class="last swap" role="status"><div class="grow"><b>כרטיס חדש: ${esc(Core.kidName(sw))}</b><span class="sm">סורקים כרטיס ריק מהערימה. כרטיס ${esc(sw.card)} יפסיק לעבוד</span></div><button class="btn s" data-a="lostX">ביטול</button></div>` : ''}${sw && l?.c !== 'bad' ? '' : `<div class="last ${l ? l.c : ''}" role="status">${l ? `<span class="num">${esc(l.n)}</span><div class="grow"><b>${esc(l.a)}</b><span class="sm">${esc(l.b)}</span></div>${l.id && oldAsk(l.id) ? `<button class="btn y s" data-a="oldNow" data-v="${esc(l.id)}">${ic('plus')}כרטיסייה ישנה</button>` : ''}` : '<span>כרטיס אחד באמצע הריבוע. רואים את השם, ועוברים לבא</span>'}</div>`}
     ${tonightStrip()}${this.padOn ? `<div class="last"><span class="num">${esc(this.pad || '־')}</span><b>${p ? esc(p.state === 'free' ? 'כרטיס חדש' : p.child && p.state !== 'void' ? Core.kidName(p.child) : 'כרטיס מבוטל') : 'הקלדת מספר'}</b></div><div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => `<button data-a="padKey" data-v="${d}">${d}</button>`).join('')}<button data-a="padKey" data-v="del" aria-label="מחיקה">${ic('x')}</button><button data-a="padKey" data-v="0">0</button><button data-a="padGo" style="background:var(--sun);color:var(--sunInk)" aria-label="סימון">${ic('check')}</button></div>` : ''}
-    <div class="row wrap"><button class="btn y s" data-a="forgot">${ic('search')}שכח כרטיס</button><button class="btn g s" data-a="padToggle">${ic('pad')}${this.padOn ? 'הסתרת מקלדת' : 'לפי מספר'}</button><button class="btn g s" data-a="scanUndo" ${this.marks.length ? '' : 'disabled'}>${ic('undo')}ביטול אחרון</button></div>`;
+    <div class="${sw ? 'row' : 'two'} tools">${sw ? '' : `<button class="btn y s" data-a="forgot">${ic('search')}שכח כרטיס</button><button class="btn y s" data-a="lostCard">${ic('card')}איבד כרטיס</button>`}<button class="btn g s" data-a="padToggle">${ic('pad')}${this.padOn ? 'הסתרת מקלדת' : 'לפי מספר'}</button>${sw ? '' : `<button class="btn g s" data-a="scanUndo" ${this.marks.length ? '' : 'disabled'}>${ic('undo')}ביטול אחרון</button>`}</div>`;
   },
-  close() { if (!this.on) return; this.on = false; this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; Sim.stop(); this.el.remove(); fullView(); render(1); }
+  close() { if (!this.on) return; this.on = false; this.swap = ''; this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; Sim.stop(); this.el.remove(); fullView(); render(1); }
 };
 ACT.newKid = () => { const { card } = App.sheets.at(-1).o; closeSheet(); kidForm({ card }); };
 ACT.newAnon = () => { const { card, method } = App.sheets.at(-1).o; closeSheet(); Scan.mark(card, method, 1); Scan.free = Date.now() + Scan.GAP; Scan.show(); };
@@ -157,9 +166,27 @@ const CardCam = {
 ACT.cardCamX = () => CardCam.close(); ACT.cardCam = () => CardCam.open(n => { const i = $('#n_card'); if (!i) return; i.value = n; INP.nCard(String(n)); });
 /* שכח כרטיס: בוחרים לפי שם. בזמן שהחלון פתוח לא נסרק אף כרטיס */
 ACT.forgot = () => pickKid('מי שכח את הכרטיס?', id => { if (Scan.on) Scan.mark(+kid(id).card, 'forgot'); });
+/* ---------- כרטיס שאבד: מחליפים במקום. 002 FR-215 עד FR-218 ---------- */
+/* למה הכרטיס הזה לא מתאים. ריק: מתאים. הכרטיס הישן של אותו ילד, אם נמצא, מתאים גם הוא */
+const swapNo = (id, n, method) => {
+  const r = Core.childByCard(App.db, n); if (r.state === 'free') return method === 'scan' && Core.unprinted(App.db, n) ? ['הכרטיס לא הודפס אצלנו', 'אם הוא אמיתי, כותבים את המספר ביד'] : null;
+  return r.child?.id === id ? null : r.state === 'ok' ? ['הכרטיס של ' + Core.kidName(r.child), 'לוקחים כרטיס ריק מהערימה'] : ['כרטיס ' + n + ' כבר לא בשימוש', 'לוקחים כרטיס אחר מהערימה'];
+};
+/* בערב הילד גם מסומן, אם עוד לא סומן. מה שחוזר מספיק כדי לבטל */
+function swapCard(id, n, method) {
+  const s = openSession(), was = +kid(id).card, back = Core.childByCard(App.db, n).state !== 'free'; if (!act('child.card', { id, card: n }, { quiet: 1, now: 1 })) return null;
+  const m = s && act('att.mark', { session_id: s.id, child_id: id, method }, { quiet: 1 }); return { id, card: n, was, back, marked: m && !m.dup ? s.id : '' };
+}
+const swapX = w => { if (!(w.back ? act('child.card', { id: w.id, card: w.was }, { quiet: 1 }) : act('card.back', { card: w.card }, { quiet: 1, now: 1 }))) return false; if (w.marked) act('att.unmark', { session_id: w.marked, child_id: w.id }, { quiet: 1 }); return true; };
+function swapDone(id, n, method) {
+  const no = +kid(id).card === n ? ['זה הכרטיס שכבר רשום על שם ' + Core.kidName(kid(id))] : swapNo(id, n, method); if (no) { fx.bad(); toast(no.join('. '), { err: 1 }); return false; } const w = swapCard(id, n, method); if (!w) return false;
+  if (Scan.on) { Scan.traded(w); Scan.free = Date.now() + Scan.GAP; Scan.show(); return true; } fx.ok(); render(1); toast(`${Core.kidName(kid(id))}: כרטיס ${n}. כרטיס ${w.was} כבר לא נקלט`, { undo: () => { if (swapX(w)) render(1); } }); return true;
+}
+ACT.lostCard = () => pickKid('מי איבד את הכרטיס?', id => { if (!Scan.on) return ACT.newCard({ v: id }); Scan.swap = id; Scan.last = null; Scan.hold = null; Scan.paint(); Nav.soon(); });
+ACT.lostX = () => { Scan.swap = ''; Scan.last = null; Scan.paint(); Nav.soon(); };
 ACT.scan = () => Scan.open(); ACT.scanClose = () => Scan.close();
 ACT.scanTorch = async () => { try { Scan.torch = !Scan.torch; await Scan.stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: Scan.torch }] }); } catch { } };
-ACT.scanUndo = () => { const id = Scan.marks.pop(), s = openSession(); if (!id || !s) return; act('att.unmark', { session_id: s.id, child_id: id }, { quiet: 1 }); Scan.seen.set(+kid(id).card, Date.now()); Scan.say('', kid(id).card, Core.kidName(kid(id)), 'הסימון בוטל'); };
+ACT.scanUndo = () => { const id = Scan.marks.pop(), s = openSession(); if (!id || !s) return; if (id.card) { if (!swapX(id)) return Scan.paint(); Scan.seen.set(id.card, Date.now()); return Scan.say('', id.was, Core.kidName(kid(id.id)), 'ההחלפה בוטלה. הכרטיס הקודם שוב עובד'); } act('att.unmark', { session_id: s.id, child_id: id }, { quiet: 1 }); Scan.seen.set(+kid(id).card, Date.now()); Scan.say('', kid(id).card, Core.kidName(kid(id)), 'הסימון בוטל'); };
 ACT.padToggle = () => { Scan.padOn = !Scan.padOn; Scan.pad = ''; Scan.paint(); };
 ACT.padKey = d => { Scan.pad = d.v === 'del' ? Scan.pad.slice(0, -1) : (Scan.pad + d.v).replace(/^0+/, '').slice(0, 4); Scan.paint(); };
 ACT.padGo = () => { if (!Scan.pad) return; const n = +Scan.pad; Scan.pad = ''; Scan.mark(n, 'number'); Scan.paint(); };

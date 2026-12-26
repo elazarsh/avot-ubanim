@@ -167,7 +167,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (CardCa
    מהמסך הראשון לחיצה אחת רק מודיעה, ורק השנייה יוצאת. הצעד נוסף תמיד אחרי נגיעה, כי הדפדפן מדלג על צעדים שדף הוסיף לבד */
 const Nav = {
   ok: !DEMO && !HOSTED && window.top === window, e: '', at: 0, st: [], pend: 0, more: 0, touch: 0, leave: 0, moved: 0, t: 0, url: '',
-  layers: () => App.sheets.length + Print.on + StubCam.on + CardCam.on + Scan.on + Raffle.on,
+  layers: () => App.sheets.length + Print.on + StubCam.on + CardCam.on + Scan.on + !!Scan.swap + Raffle.on,
   here() { const u = App.ui; return { t: App.tab, s: App.sub, k: u.fk || '', c: App.claim ? 'c' + (u.cs || '') : u.reg ? 'r' : '', n: this.layers(), y: Math.round(scrollY) }; },
   same: (a, b) => a.t === b.t && a.s === b.s && a.k === b.k && a.c === b.c && a.n === b.n,
   start() { if (!this.ok) return; try { history.scrollRestoration = 'manual'; } catch { } this.e = uid(); this.at = this.pend = this.more = this.touch = this.leave = 0; this.url = location.href; this.st = [this.here()]; history.replaceState({ nav: this.e, i: 0 }, ''); },
@@ -181,7 +181,7 @@ const Nav = {
     if (i > 0) { const d = i - this.at; this.pend = 1; this.at = i; this.st.length = i + 1; history.go(d); } else this.push(p);
   },
   push(p) { this.st.length = ++this.at; this.st.push(p); history.pushState({ nav: this.e, i: this.at }, ''); },
-  peel() { if (CardCam.on) CardCam.close(); else if (App.sheets.length) closeSheet(); else if (Print.on) Print.close(); else if (StubCam.on) StubCam.close(); else if (Scan.on) Scan.close(); else Raffle.close(); },
+  peel() { if (CardCam.on) CardCam.close(); else if (App.sheets.length) closeSheet(); else if (Print.on) Print.close(); else if (StubCam.on) StubCam.close(); else if (Scan.swap) ACT.lostX(); else if (Scan.on) Scan.close(); else Raffle.close(); },
   go(p) {
     for (let n = 0; n < 12 && this.layers() > p.n; n++) this.peel(); const c = this.here(); if (c.t === p.t && c.s === p.s && c.k === p.k && c.c === p.c) return;
     App.tab = p.t; App.sub = p.s; App.ui.fk = p.k; if (p.c[0] === 'c') { if (App.claim) App.ui.cs = p.c.slice(1); } else { App.claim = null; App.ui.cs = ''; App.ui.reg = p.c ? 1 : 0; } render(1); scrollTo(0, p.y || 0);
@@ -200,11 +200,11 @@ if (Nav.ok) { addEventListener('popstate', e => Nav.pop(e)); addEventListener('p
 function boot() {
   /* הקישור הקצר שעל הספח, ומי שמקליד רק את הכתובת */ if (!AP && !DEMO && !HOSTED && /^(#c=.*|#join)?$/.test(location.hash)) return location.replace('horim/' + location.hash);
   moveHome(); if (App.view) shut(1);
-  const h = location.hash, m = /[#&]k=([\w-]+)/.exec(h), c = /^#c=(\d{1,4})(?:-\w{6})?$/.exec(h); /* גם אם הקוד בתוך הקישור, מכרטיס שהודפס קודם, לא ממלאים אותו. ההורה מקליד. FR-713 */
+  const h = location.hash, m = /[#&]k=([\w-]+)/.exec(h), c = /^#c=(\d{1,4})(?:-\w{6})?([nt])?$/.exec(h); /* n, t: קישור שנשלח עם קוד חדש, לכרטיס שעוד לא חובר או שכבר חובר. FR-718 */ /* גם אם הקוד בתוך הקישור, מכרטיס שהודפס קודם, לא ממלאים אותו. ההורה מקליד. FR-713 */
   if (DEMO) { App.key = Demo.keys[App.demoRole]; }
   else if (HOSTED) App.key = 'hosted-admin';
   else { const was = LS.get('key'); if (m && m[1] === LS.get('key0')) LS.del('key0'); else if (m && was && was !== m[1] && LS.get('view:' + was.slice(0, 10))?.role === 'admin') LS.set('key0', was); App.key = h === '#join' ? 'join' : m ? m[1] : LS.get('key') || (AP === 'nihul' ? TRIAL ? Trial.keys.admin : '' : 'join'); if (m) LS.set('key', m[1]); }
-  if (App.key && App.key === LS.get('key0')) LS.del('key0'); App.by = LS.get('by') || ''; App.dead = App.deadT = App.early = ''; App.lost = 0; App.view = App.db = null; App.mk = null; App.role = ''; App.out = DEMO ? [] : LS.get('out:' + slot()) || []; App.tab = 'home'; App.sub = ''; App.full = true; App.claim = c ? { card: c[1], code: '' } : null; App.ui.cs = ''; if (h === '#join') App.ui.reg = 1;
+  if (App.key && App.key === LS.get('key0')) LS.del('key0'); App.by = LS.get('by') || ''; App.dead = App.deadT = App.early = ''; App.lost = 0; App.view = App.db = null; App.mk = null; App.role = ''; App.out = DEMO ? [] : LS.get('out:' + slot()) || []; App.tab = 'home'; App.sub = ''; App.full = true; App.claim = c ? { card: c[1], code: '' } : null; App.ui.cs = c && c[2] === 't' && App.key === 'join' ? 'login' : ''; App.ui.cnew = c && c[2] ? 1 : 0; if (h === '#join') App.ui.reg = 1;
   Nav.start(); if (!App.key) { $('#app').innerHTML = noKey(); return; }
   const v = !DEMO && LS.get('view:' + slot()); if (v) setView(v);
   render(1); flush(true).then(() => { if (App.role === 'family' && !DEMO && !HOSTED && !TRIAL) Pwa.keep(App.key); if (App.role === 'family') Study.send(); if (c && App.role && !isStaff()) codeFocus(); if (DEMO && App.role === 'public' && !App.claim && Demo.sample) { App.claim = Demo.sample(); render(1); } });
