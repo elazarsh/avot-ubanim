@@ -91,7 +91,8 @@ ACT.trGuide = () => { closeSheet(true); openSheet({ title: 'מה לנסות', ht
 ACT.trPrint = () => {
   closeSheet(true); const list = Array.from({ length: 24 }, (_, i) => { const n = i < 16 ? i + 1 : i + 14; return { n, name: Trial.nameOf(n) }; });
   const cases = `<div class="units">${trialCases().map(([n, code, t, want]) => `<div class="u"><div class="c"><div><div class="n">${n}</div><div class="nm">${esc(t)}</div></div>${qr(code, /^\d+$/.test(code))}</div><div class="s" style="grid-template-columns:1fr"><div>אמור להופיע:<br><b>${esc(want)}</b></div></div></div>`).join('')}</div>`;
-  const guide = `<div style="padding:16mm 18mm"><h1 style="font-size:11mm">ניסוי מקצה לקצה</h1><ol style="font-size:4.4mm;line-height:1.4;padding-inline-start:9mm;margin-top:7mm;display:grid;gap:3.6mm">${trialGuide.map(([t, x]) => `<li><b>${t}</b><br>${x}</li>`).join('')}</ol></div>`;
-  Print.open('דפי ניסוי', [...Print.stubPages(list), cases, guide]);
+/* שני דפים, כדי ששום צעד לא ייחתך בהדפסה */
+  const half = Math.ceil(trialGuide.length / 2), guide = [0, half].map(i => `<div style="padding:16mm 18mm"><h1 style="font-size:11mm">ניסוי מקצה לקצה${i ? ', המשך' : ''}</h1><ol start="${i + 1}" style="font-size:4.4mm;line-height:1.4;padding-inline-start:9mm;margin-top:7mm;display:grid;gap:3.6mm">${trialGuide.slice(i, i + half).map(([t, x]) => `<li><b>${t}</b><br>${x}</li>`).join('')}</ol></div>`);
+  Print.open('דפי ניסוי', [...Print.stubPages(list), cases, ...guide]);
 };
 ACT.trReset = () => { closeSheet(true); ask('להתחיל את הניסוי מחדש?', 'כל מה שנעשה בניסוי יימחק מהטלפון. הכרטיסים המודפסים ימשיכו לעבוד.', 'התחלה מחדש', () => Trial.wipe(), 1); };
