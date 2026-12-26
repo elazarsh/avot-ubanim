@@ -3,6 +3,8 @@
    db = {שם טבלה: [שורות]}. כל שינוי עובר דרך Core.run. */
 var Core = (function () {
   'use strict';
+  /* באיזו מערכת הקוד רץ. הבנייה מחליפה את השורה לכל מערכת. ADR 0011 */
+  var ED = {"id":"avot","name":"אבות ובנים","pre":"61","sex":"m","trial":"nisui","other":{"id":"imahot","name":"אמהות ובנות","pre":"62","url":"imahot/","dir":"imahot/","trial":"imnisui","color":"#a6177a","first":false}};
 
   var TABLES = {
     settings: ['key', 'value', 'about'],
@@ -103,18 +105,22 @@ var Core = (function () {
   function pad(n, w) { n = String(n); while (n.length < w) n = '0' + n; return n; }
 
   /* ---------- קוד הכרטיס: 8 ספרות עם ספרות ביקורת. ברקוד זר לא יזוהה כילד ---------- */
-  function code(n) { n = int(n); return '61' + pad(n, 4) + pad((n * 37 + 11) % 97, 2); }
+  function code(n) { n = int(n); return ED.pre + pad(n, 4) + pad((n * 37 + 11) % 97, 2); }
   function decode(s) {
-    var m = /^61(\d{4})(\d{2})$/.exec(String(s || '').trim());
-    if (!m) return 0;
-    var n = int(m[1]);
-    return n && pad((n * 37 + 11) % 97, 2) === m[2] ? n : 0;
+    return decodeOf(s, ED.pre);
   }
-  /* למה ברקוד שנקרא לא נקלט: ספח של הורים, ספרות ביקורת שגויות, או משהו שלא שלנו */
+  function decodeOf(s, pre) {
+    var m = /^(\d\d)(\d{4})(\d{2})$/.exec(String(s || '').trim());
+    if (!m || m[1] !== pre) return 0;
+    var n = int(m[2]);
+    return n && pad((n * 37 + 11) % 97, 2) === m[3] ? n : 0;
+  }
+  /* למה ברקוד שנקרא לא נקלט: כרטיס או ספח של המערכת השנייה, ספח של הורים, ספרות ביקורת שגויות, או משהו שלא שלנו */
   function readCode(s) {
     var t = String(s || '').trim(), n = decode(t), m; if (n) return { n: n };
-    m = /#c=(\d{1,4})-[A-Za-z0-9]{6}$/.exec(t); if (m) return { bad: 'stub', n: int(m[1]) };
-    return { bad: /^61\d{6}$/.test(t) ? 'broken' : 'foreign' };
+    var o = ED.other, his = o ? decodeOf(t, o.pre) : 0; if (his) return { bad: 'sister', n: his };
+    m = /#c=(\d{1,4})-[A-Za-z0-9]{6}$/.exec(t); if (m) return { bad: o && (t.indexOf('/' + (o.dir || ED.id + '/')) >= 0) === !!o.dir ? 'sister' : 'stub', n: int(m[1]) };
+    return { bad: /^\d{8}$/.test(t) && t.slice(0, 2) === ED.pre ? 'broken' : 'foreign' };
   }
   /* מספר גבוה מכל מה שהודפס. בדיקת סבירות במכשיר הסורק: השרת לא דוחה, כדי שסימון בלי קליטה לא יימחק */
   function unprinted(db, n) { var p = int(setting(db, 'printed')); return p > 0 && int(n) > p; }
@@ -149,7 +155,7 @@ var Core = (function () {
     var r = childByCard(db, int(q.card)); if (r.state === 'free') return { ok: true, stamps: 0 };
     if (r.state !== 'ok' || !r.child || r.child.family_id || ['active', 'inactive'].indexOf(r.child.status) < 0) return { ok: false };
     /* השם נמסר רק למי שיש לו את הקוד הסודי מהספח, כדי שההורה לא יקליד אותו שוב */
-    var x = stats(db).by.get(r.child.id), o = { ok: true, stamps: x.total }; if (x.pending) o.pending = true; if (r.child.first) { o.first = r.child.first; o.last = r.child.last; } if (r.child.sex === 'f') o.girl = true; return o; /* כדי שהטופס יראה את מה שכבר רשום */
+    var x = stats(db).by.get(r.child.id), o = { ok: true, stamps: x.total }; if (x.pending) o.pending = true; if (r.child.first) { o.first = r.child.first; o.last = r.child.last; } if (girl(r.child)) o.girl = true; return o; /* כדי שהטופס יראה את מה שכבר רשום */
   }
 
   /* ---------- גישה לנתונים ---------- */
@@ -239,6 +245,7 @@ var Core = (function () {
     i += schoolYear(day) - schoolYear(k.grade_on); return i < 0 ? '' : SCALE[i] || 'בוגר';
   }
   /* רוב הילדים בנים, ולכן זו ברירת המחדל ברישום. ״לא ידוע״ נשמר רק כשבוחרים בו */
+  function girl(k) { return ED.sex === 'f' || k.sex === 'f'; }
   function sexOf(v) { return v === 'm' || v === 'f' ? v : ''; }
   /* שם של שנת לימוד לפי השנה שבה היא מסתיימת, כמו ב-schoolYear: 2027 היא תשפ״ז */
   function hebYear(y) {
@@ -268,7 +275,7 @@ var Core = (function () {
       var streak = 0, best = 0, run = 0, i, at; ses.forEach(function (s) { if (m.has(s.id)) { run++; if (run > best) best = run; } else if (s.status !== 'open') run = 0; });
       for (i = ses.length - 1; i >= 0; i--) { at = m.has(ses[i].id); if (at) streak++; else if (ses[i].status !== 'open') break; }
       var cards = Math.floor(total / every);
-      by.set(k.id, { girl: k.sex === 'f', pending: paper && !k.old_in && k.status === 'active', oldFull: o.sack, all: total + o.all * every, total: total, count: m.size, inCard: total % every, toNext: every - (total % every), earned: cards, given: g, owed: Math.max(0, cards - g), tickets: Math.max(0, cards + o.sack - (used.get(k.id) || 0)),
+      by.set(k.id, { girl: girl(k), pending: paper && !k.old_in && k.status === 'active', oldFull: o.sack, all: total + o.all * every, total: total, count: m.size, inCard: total % every, toNext: every - (total % every), earned: cards, given: g, owed: Math.max(0, cards - g), tickets: Math.max(0, cards + o.sack - (used.get(k.id) || 0)),
         streak: streak, best: best, wins: wins.get(k.id) || 0, here: m });
     });
     return { every: every, sessions: ses, by: by };
@@ -435,7 +442,7 @@ var Core = (function () {
     r = childByCard(db, n); if (r.state === 'replaced') fail('כרטיס ' + n + ' הוחלף'); if (r.state === 'void') fail('כרטיס ' + n + ' מבוטל');
     if (r.state === 'free') {
       if (setting(db, 'auto_card') !== '1') fail('הכרטיס לא רשום');
-      r.child = put(db, c, 'children', { id: 'k_' + n, family_id: '', first: '', last: '', sex: 'm', grade: '', card: String(n), opening: '0', joined: s.date, status: 'active', created: c.ts });
+      r.child = put(db, c, 'children', { id: 'k_' + n, family_id: '', first: '', last: '', sex: ED.sex, grade: '', card: String(n), opening: '0', joined: s.date, status: 'active', created: c.ts });
       put(db, c, 'cards', { id: String(n), child_id: 'k_' + n, status: 'active', issued: c.day, replaced_by: '' }); created = true;
     }
     var m = A['att.mark'].run(db, { session_id: s.id, child_id: r.child.id, method: d.method }, c) || {};
@@ -519,7 +526,7 @@ var Core = (function () {
     r = childByCard(db, n);
     if (keep) { if (r.child) merge(db, c, r.child, keep); else assignCard(db, c, keep, n); return { child_id: keep.id }; }
     if (r.child) k = r.child; else {
-      k = put(db, c, 'children', { id: 'k_' + n, sex: 'm', card: String(n), opening: '0', joined: c.day, status: 'active', created: c.ts });
+      k = put(db, c, 'children', { id: 'k_' + n, sex: ED.sex, card: String(n), opening: '0', joined: c.day, status: 'active', created: c.ts });
       put(db, c, 'cards', { id: String(n), child_id: k.id, status: 'active', issued: c.day, replaced_by: '' });
     }
     put(db, c, 'children', { id: k.id, family_id: fam.id, first: first, last: clean(d.last, 40) || fam.name });
@@ -605,7 +612,7 @@ var Core = (function () {
     if (!first) fail('חסר שם פרטי'); if (!last) fail('חסר שם משפחה');
     var id = 'c_' + c.id + (i ? '_' + i : '');
     if (get(db, 'children', id)) return get(db, 'children', id);
-    var k = put(db, c, 'children', { id: id, family_id: fam ? fam.id : '', first: first, last: last, sex: d.sex === undefined ? 'm' : sexOf(d.sex), grade: grade(db, d.grade), grade_on: grade(db, d.grade) ? (isDate(d.grade_on) ? d.grade_on : c.day) : '',
+    var k = put(db, c, 'children', { id: id, family_id: fam ? fam.id : '', first: first, last: last, sex: d.sex === undefined ? ED.sex : sexOf(d.sex), grade: grade(db, d.grade), grade_on: grade(db, d.grade) ? (isDate(d.grade_on) ? d.grade_on : c.day) : '',
       opening: String(Math.max(0, Math.min(9999, int(d.opening)))), old_in: int(d.opening) > 0 ? c.day : '', joined: isDate(d.joined) ? d.joined : c.day, status: 'active', created: c.ts });
     assignCard(db, c, k, d.card);
     return k;
@@ -1052,7 +1059,7 @@ var Core = (function () {
 
   function bi(db, day) {
     var st = stats(db), T = {}, bookName = function (id) { var b = get(db, 'books', id); return b ? b.name : ''; }, WHO = ['מספר כרטיס', 'ילד', 'כיתה', 'בן או בת', 'משפחה'];
-    var who = function (k, at) { var f = get(db, 'families', k.family_id); return [+k.card, kidName(k), gradeOf(k, at) || 'לא ידוע', k.sex === 'f' ? 'בת' : k.sex === 'm' ? 'בן' : 'לא ידוע', f ? f.name : 'לא מחובר']; };
+    var who = function (k, at) { var f = get(db, 'families', k.family_id); return [+k.card, kidName(k), gradeOf(k, at) || 'לא ידוע', girl(k) ? 'בת' : k.sex === 'm' ? 'בן' : 'לא ידוע', f ? f.name : 'לא מחובר']; };
     T['BI נוכחות'] = [['תאריך', 'שנה', 'חודש', 'ספר', 'נושא'].concat(WHO, ['אופן סימון', 'נוכחות'])];
     st.sessions.forEach(function (s) { present(db, s.id).forEach(function (a) { var k = get(db, 'children', a.child_id); if (k) T['BI נוכחות'].push([s.date, +s.date.slice(0, 4), +s.date.slice(5, 7), bookName(s.book_id), s.topic].concat(who(k, s.date), [HOW[a.method] || a.method, 1])); }); });
     T['BI ילדים'] = [WHO.concat(['סטטוס', 'הצטרף', 'סך חתימות', 'מפגשים במערכת', 'פיצות שהגיעו', 'פיצות שניתנו', 'פיצות ממתינות', 'זכיות בהגרלה', 'כרטיסים להגרלה הגדולה', 'כרטיסיות מלאות לפני המערכת'])];
@@ -1072,7 +1079,7 @@ var Core = (function () {
     return T;
   }
 
-  return { TABLES: TABLES, DEFAULTS: DEFAULTS, ABOUT: ABOUT, KEYS: KEYS, empty: empty, get: get, put: put, setting: setting, run: run, handle: handle, auth: auth, passState: passState, view: view, stats: stats, bookReport: bookReport,
+  return { TABLES: TABLES, DEFAULTS: DEFAULTS, ABOUT: ABOUT, KEYS: KEYS, empty: empty, get: get, put: put, setting: setting, run: run, ED: ED, handle: handle, auth: auth, passState: passState, view: view, stats: stats, bookReport: bookReport,
     plan: plan, span: span, spanItems: spanItems, spanLabel: spanLabel, chunk: chunk, pack: pack, unpack: unpack, nextStudy: nextStudy, books: cat, heb: heb,
     present: present, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, grandOn: grandOn, nextGrand: nextGrand, childByCard: childByCard, family: family, road: road, levels: levels, values: values, shelf: shelf, trend: trend, schoolYear: schoolYear, hebYear: hebYear, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, splitName: splitName, find: find, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
 })();

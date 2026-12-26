@@ -3,9 +3,10 @@
 const HOSTED = !!(window.CONFIG && CONFIG.hosted); /* הגרסה שמתארחת ב-Claude, בלי שרת גוגל */
 const TRIAL = !!(window.CONFIG && CONFIG.trial); /* סביבת ניסוי: המאגר בטלפון, src/trial.js */
 const DEMO = !HOSTED && !TRIAL && !(window.CONFIG && CONFIG.api);
+const ED = Core.ED; /* אבות ובנים, או אמהות ובנות. editions/ */
 const AP = window.APP || '', ROOT = window.ROOT || ''; /* horim = הורים, nihul = ניהול. שתי אפליקציות נפרדות מאותו קוד */
 const App = { key: '', role: '', view: null, db: null, out: [], tab: 'home', sub: '', sheets: [], ui: {}, net: 'ok', demoRole: 'admin', by: '' };
-const LS = { p: (TRIAL ? 'nisui:' : 'avot:') + (AP === 'nihul' ? 'n:' : ''), get(k) { try { return JSON.parse(localStorage.getItem(LS.p + k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(LS.p + k, JSON.stringify(v)); } catch { } }, del(k) { try { localStorage.removeItem(LS.p + k); } catch { } } };
+const LS = { p: (TRIAL ? ED.trial : ED.id) + ':' + (AP === 'nihul' ? 'n:' : ''), get(k) { try { return JSON.parse(localStorage.getItem(LS.p + k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(LS.p + k, JSON.stringify(v)); } catch { } }, del(k) { try { localStorage.removeItem(LS.p + k); } catch { } } };
 /* הכתובת הקבועה, CONFIG.home. מי שנכנס מכתובת ישנה עובר אליה לבד, עם הקוד שבקישור או זה ששמור בטלפון. ADR 0008.
    לא עוברים בלי קליטה, כשהכתובת החדשה לא עונה, או כשיש סימון שעוד לא נשלח. עד אז האפליקציה עובדת מהכתובת הישנה כרגיל */
 const HOME = window.CONFIG && CONFIG.home || '';
@@ -13,7 +14,7 @@ async function moveHome() {
   if (!HOME || DEMO || HOSTED || location.protocol !== 'https:' || new URL(HOME).host === location.host || navigator.onLine === false) return;
   /* נבדק גם אחרי התשובה. מי שכבר נגע במסך, למשל התחיל למלא טופס, נשאר, ויעבור בפתיחה הבאה */
   let used = false; ['pointerdown', 'keydown', 'input'].forEach(e => addEventListener(e, () => { used = true; }, { capture: true, once: true }));
-  const wait = () => { try { return Object.keys(localStorage).some(k => /^avot:(n:)?(out|mk):/.test(k) && !['[]', '{}', 'null'].includes(localStorage.getItem(k))) || used; } catch { return false; } };
+  const wait = () => { try { return Object.keys(localStorage).some(k => new RegExp('^' + ED.id + ':(n:)?(out|mk):').test(k) && !['[]', '{}', 'null'].includes(localStorage.getItem(k))) || used; } catch { return false; } };
   if (wait()) return; /* קוראים את התשובה, כדי לא לשלוח אף אחד לאתר שקיים אבל ריק */ try { if (!(await fetch(HOME + 'icon.svg', { cache: 'no-store' })).ok) return; } catch { return; } if (wait()) return;
   const root = new URL(ROOT || './', location.href.split('#')[0]).pathname, key = !TRIAL && LS.get('key'); location.replace(HOME + location.pathname.slice(root.length) + (location.hash || (key ? '#k=' + key : '')));
 }
@@ -113,10 +114,14 @@ document.addEventListener('visibilitychange', () => { Awake.wait = 0; Awake.set(
 const fullView = () => document.documentElement.classList.toggle('full', Scan.on || Raffle.on);
 function liveList() { const l = $('#list'); if (l && VIEWS['list_' + App.tab]) l.innerHTML = VIEWS['list_' + App.tab](); }
 document.addEventListener('focusout', () => setTimeout(() => { if (App.dirty) render(); }, 60));
-const loadView = () => App.early ? `<div class="band"><h1>עוד לא הגיע הערב</h1></div><div class="main"><p>הקישור הזה יעבוד ב${hd(App.early)}. שומרים אותו, ופותחים אותו שוב באותו ערב.</p>${backBtn()}</div>` : `<div class="band"><h1>אבות ובנים</h1></div><div class="main"><div class="empty">${App.net === 'off' ? HOSTED ? esc(App.neterr) + '. מנסה שוב מעצמו.' : 'אין קליטה כרגע. מנסה שוב מעצמו.' : 'טוען את הנתונים'}</div></div>`;
+/* FR-2106: מעבר בין שתי התוכניות באפליקציית ההורים. כל אחת זוכרת את הכניסה שלה, ולכן אחרי הפעם הראשונה זו לחיצה אחת. הסדר קבוע, כמו לשוניות */
+const swBar = () => { const o = ED.other; if (!o || AP === 'nihul') return ''; const me = `<b aria-current="page">${ED.name}</b>`, he = `<a href="${esc(ROOT + o.url)}horim/" style="--sis:${o.color}">${o.name}</a>`; return `<div class="sw" role="navigation" aria-label="מעבר בין התוכניות">${o.first ? he + me : me + he}</div>`; };
+/* מי שכבר מחובר בתוכנית השנייה ונכנס לכאן בפעם הראשונה */
+const swNew = () => { try { return ED.other && AP !== 'nihul' && localStorage.getItem((TRIAL ? ED.other.trial : ED.other.id) + ':key') ? `<p class="box soft">אתם כבר מחוברים ל${ED.other.name}. כאן מחברים פעם אחת את הכרטיס של ${ED.name}, ומאז עוברים ביניהן בלחיצה למעלה.</p>` : ''; } catch { return ''; } };
+const loadView = () => App.early ? `<div class="band"><h1>עוד לא הגיע הערב</h1></div><div class="main"><p>הקישור הזה יעבוד ב${hd(App.early)}. שומרים אותו, ופותחים אותו שוב באותו ערב.</p>${backBtn()}</div>` : `<div class="band">${swBar()}<h1>אבות ובנים</h1></div><div class="main"><div class="empty">${App.net === 'off' ? HOSTED ? esc(App.neterr) + '. מנסה שוב מעצמו.' : 'אין קליטה כרגע. מנסה שוב מעצמו.' : 'טוען את הנתונים'}</div></div>`;
 /* המנהל שפתח בטלפון שלו קישור ששלח למישהו אחר חוזר לכניסה שלו */
 const backBtn = () => LS.get('key0') ? `<button class="btn p" data-a="back0">${ic('back')}חזרה לניהול</button>` : '';
-const deadView = () => `<div class="band"><h1>${esc(HOSTED ? 'אין גישה' : App.deadT || 'הקישור לא פעיל')}</h1></div><div class="main"><p>${esc(App.dead)}</p>${backBtn()}</div>`;
+const deadView = () => `<div class="band">${swBar()}<h1>${esc(HOSTED ? 'אין גישה' : App.deadT || 'הקישור לא פעיל')}</h1></div><div class="main"><p>${esc(App.dead)}</p>${backBtn()}</div>`;
 const noKey = () => `<div class="band"><h1>ניהול אבות ובנים</h1></div><div class="main"><p>פותחים את קישור הניהול, או מדביקים אותו כאן פעם אחת.</p><form class="col" data-f="paste"><input name="u" id="pasteU" class="ltr" required aria-label="קישור ניהול" autocomplete="off"><button class="btn p big" type="submit">כניסה</button></form></div>`;
 FORM.paste = o => { const m = /k=([\w-]{12,})/.exec(o.u) || /(?:^|[^0-9a-f])([0-9a-f]{32})(?![0-9a-f])/i.exec(o.u); if (!m) return toast('זה לא קישור ניהול', { err: 1 }); LS.set('key', m[1].toLowerCase()); location.hash = '#k=' + m[1].toLowerCase(); boot(); };
 

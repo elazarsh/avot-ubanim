@@ -7,7 +7,7 @@ const Pwa = {
   push: () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !!S('push_pub'),
   steps: () => `<ol class="steps"><li>לוחצים על כפתור השיתוף בתחתית ספארי</li><li>בוחרים ״הוספה למסך הבית״</li><li>פותחים את האפליקציה מהאייקון החדש</li></ol><p class="sm mut">אם היא מבקשת להתחבר שוב, כותבים את מספר הכרטיס, הקוד והטלפון.</p>`,
   /* ל-service worker אין גישה ל-localStorage, ולכן המפתח נשמר גם כאן, במכשיר בלבד */
-  keep(key) { try { const o = indexedDB.open('avot', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onsuccess = () => { const t = o.result.transaction('kv', 'readwrite').objectStore('kv'); t.put(key, 'key'); t.put(CONFIG.api, 'api'); }; } catch { } }
+  keep(key) { try { const o = indexedDB.open(ED.id, 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onsuccess = () => { const t = o.result.transaction('kv', 'readwrite').objectStore('kv'); t.put(key, 'key'); t.put(CONFIG.api, 'api'); }; } catch { } }
 };
 /* גרסה חדשה מגיעה לבד: עובד הרקע מוריד אותה, והדף נטען מחדש ברגע שקט. לא באמצע הקלדה, סריקה, הגרלה, חלון פתוח או שמירה */
 Object.assign(Pwa, {

@@ -89,7 +89,7 @@ const Scan = {
   /* לכרטיס שהספח עוד מחובר אליו יש שני ברקודים, ולכן מזהירים רק כשלא נקרא כרטיס תקין באותו זמן */
   wrong(txt, r, t) {
     const w = this.bads.get(txt) || { said: 0, last: 0 }; if (t - w.last > 1000) w.from = t; w.last = t; this.bads.set(txt, w); if (t - w.from < 700 || t - this.good < 1500 || t - w.said < 6000) return; w.said = t; fx.bad();
-    if (r.bad === 'stub') this.say('bad', r.n, 'זה הספח להורים', 'סורקים את הברקוד הגדול שעל הכרטיס'); else if (r.bad === 'broken') this.say('bad', '!', 'הברקוד משובש', 'לוחצים ״לפי מספר״ ומקלידים את מה שכתוב על הכרטיס'); else this.say('bad', '!', 'זה לא כרטיס של התוכנית', 'הברקוד לא שלנו, ואף אחד לא סומן');
+    if (r.bad === 'sister') this.say('bad', r.n, 'זה כרטיס של ' + ED.other.name, 'לא נרשם כאן. לכל תוכנית יש כרטיסים משלה'); else if (r.bad === 'stub') this.say('bad', r.n, 'זה הספח להורים', 'סורקים את הברקוד הגדול שעל הכרטיס'); else if (r.bad === 'broken') this.say('bad', '!', 'הברקוד משובש', 'לוחצים ״לפי מספר״ ומקלידים את מה שכתוב על הכרטיס'); else this.say('bad', '!', 'זה לא כרטיס של התוכנית', 'הברקוד לא שלנו, ואף אחד לא סומן');
   },
   mark(n, method) {
     const s = openSession(); if (!s) return; const r = Core.childByCard(App.db, n), k = r.child;

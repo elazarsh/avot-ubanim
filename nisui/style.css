@@ -25,6 +25,11 @@ nav{position:fixed;inset-inline:0;bottom:0;z-index:20;background:var(--card);bor
 nav button{flex:1;max-width:120px;min-height:54px;display:grid;justify-items:center;align-content:center;gap:2px;font-size:13px;color:var(--mut);border-radius:14px;position:relative}nav button[aria-current=page]{color:var(--blueT);background:var(--soft);font-weight:600}
 .dot{position:absolute;top:2px;inset-inline-start:calc(50% + 9px);background:var(--red);color:light-dark(#fff,#10132b);font-size:12px;line-height:18px;min-width:18px;padding:0 5px;border-radius:9px;font-weight:600}
 
+/* מעבר בין התוכניות, באפליקציית ההורים */
+.sw{display:inline-flex;background:#ffffff24;border-radius:22px;padding:3px;gap:2px;font-size:14px;width:max-content;max-width:100%}.sw>*{min-height:40px;padding:0 12px;border-radius:19px;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;font-weight:600}.sw>b{background:#fff;color:#2446e8}.sw>a{color:#fff;text-decoration:none}.sw>a::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--sis);box-shadow:0 0 0 2px #fff}
+.band>.sw{margin-bottom:14px}@media(max-width:370px){.sw{font-size:13px}.sw>*{padding:0 9px}}
+@media(prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}
+
 /* פקדים */
 .btn{min-height:46px;padding:0 18px;border-radius:14px;display:inline-flex;gap:8px;align-items:center;justify-content:center;font-weight:600;background:var(--soft);color:var(--blueT);text-decoration:none;text-align:center;line-height:1.2}
 .btn.p{background:var(--blue);color:#fff}.btn.y{background:var(--sun);color:var(--sunInk)}.btn.w{background:#fff;color:#2446e8}.btn.g{background:#ffffff22;color:#fff}.btn.r{color:var(--red)}.btn.big{min-height:62px;font-size:19px;border-radius:18px}.btn.s{min-height:44px;padding:0 13px;font-size:15px}.btn:disabled{opacity:.45;cursor:default}
