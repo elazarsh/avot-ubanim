@@ -4,7 +4,7 @@ const chunk = (a, n) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) =
 const Print = {
   on: false,
   open(title, pages) {
-    if (!pages.length) return toast('אין מה להדפיס עדיין', { err: 1 }); this.close(); this.on = true; this.to = 0; const e = this.el = document.createElement('div'); e.className = 'pr';
+    if (!pages.length) return toast('אין מה להדפיס עדיין', { err: 1 }); this.close(); this.on = true; Nav.soon(); this.to = 0; const e = this.el = document.createElement('div'); e.className = 'pr';
     e.innerHTML = `<div class="bar"><button class="x" data-a="prClose" aria-label="סגירה">${ic('x')}</button><b class="grow">${esc(title)}, ${plural(pages.length, 'דף אחד', 'דפים')}</b><button class="btn p s" data-a="prGo">${ic('print')}הדפסה</button></div><div class="pgs">${pages.map(p => `<div class="pg">${p}</div>`).join('')}</div>`;
     document.body.append(e); e.style.setProperty('--z', Math.min(1, (e.clientWidth - 28) / 794));
   },
@@ -15,9 +15,9 @@ const Print = {
     const t = $('.bar b', this.el).textContent, w = '<p class="noprint">תפריט הדפדפן, שיתוף, הדפסה. גודל 100%, בלי שוליים.</p>';
     saveFile(t.split(',')[0] + '.html', `<!DOCTYPE html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(t)}</title><style>${ff}${css}.noprint{padding:12px;font-size:18px}@media print{.noprint{display:none!important}}</style><body>${w}<div class="pr" style="position:static">${$('.pgs', this.el).outerHTML}</div>`);
   },
-  close() { if (!this.on) return; this.on = false; this.el.remove(); },
+  close() { if (!this.on) return; this.on = false; this.el.remove(); Nav.soon(); },
   /* to: המספר האחרון בערימה ריקה. נשמר רק כשלוחצים הדפסה */
-  stubPages: list => chunk(list, 8).map(p => `<div class="units">${p.map(c => `<div class="u"><div class="c"><div><div class="n">${esc(c.n)}</div>${c.name ? `<div class="nm">${esc(c.name)}</div>` : '<div class="l">שם הבת</div><div class="w"></div>'}</div>${kidQR(c.n)}</div><div class="s"><div><b>להורים: כמה פתקים אספתי?</b><br>סורקים, ${c.name ? 'מחברים את כרטיס' : 'נותנים שם לכרטיס'} ${esc(c.n)}, ורואים מתי מגיעה ${esc(S('reward'))}. הקוד הסודי: <span class="k">${Core.claimCode(S('key_claim'), c.n)}</span></div>${qr(claimLink(c.n))}</div></div>`).join('')}</div>`),
+  stubPages: list => chunk(list, 8).map(p => `<div class="units">${p.map(c => `<div class="u"><div class="c"><div><div class="n">${esc(c.n)}</div>${c.name ? `<div class="nm">${esc(c.name)}</div>` : '<div class="l">שם הבת</div><div class="w"></div>'}</div>${kidQR(c.n)}</div><div class="s"><div><b>להורים: כמה פתקים אספתי?</b><br>סורקים, כותבים את הקוד, ${c.name ? 'מחברים את כרטיס' : 'נותנים שם לכרטיס'} ${esc(c.n)}, ורואים מתי מגיעה ${esc(S('reward'))}. הקוד הסודי: <span class="k">${Core.claimCode(S('key_claim'), c.n)}</span></div>${qr(claimLink(c.n))}</div></div>`).join('')}</div>`),
   cards(list, to = 0) { this.open('כרטיסים', stubs() ? this.stubPages(list) : chunk(list, 10).map(p => `<div class="cards">${p.map(c => `<div class="kc"><div><div class="n">${esc(c.n)}</div>${c.name ? `<div class="nm">${esc(c.name)}</div>` : '<div class="nm bl"></div>'}<div class="pn">${esc(S('program'))}</div></div>${kidQR(c.n)}</div>`).join('')}</div>`)); this.to = to; },
   families() { this.open('מכתבים למשפחות', chunk(App.db.families.filter(f => f.status === 'active' && f.token && App.db.children.some(k => k.family_id === f.id && k.status === 'active')).sort((a, b) => a.name.localeCompare(b.name, 'he')), 4).map(p => `<div class="lets">${p.map(f => `<div><h2>משפחת ${esc(f.name)}</h2><span>סורקים ורואים את הכרטיסייה, הנוכחות והסיומים של ${esc(App.db.children.filter(k => k.family_id === f.id && k.status === 'active').map(k => k.first).join(', '))}</span>${qr(famLink(f))}<span>הקישור אישי. לא מעבירים הלאה</span></div>`).join('')}</div>`)); },
   poster() { this.open('שלט הרשמה', [`<div class="post"><h1>${esc(S('program'))}</h1><p>${esc(S('when'))}</p>${qr(BASE() + 'horim/#join')}<p>סורקים, נרשמים, ומקבלים כרטיס</p></div>`]); },

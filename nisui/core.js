@@ -4,7 +4,7 @@
 var Core = (function () {
   'use strict';
   /* באיזו מערכת הקוד רץ. הבנייה מחליפה את השורה לכל מערכת. ADR 0011 */
-  var ED = {"id":"avot","name":"אבות ובנים","pre":"61","sex":"m","trial":"nisui","other":{"id":"imahot","name":"אמהות ובנות","pre":"62","url":"imahot/","dir":"imahot/","trial":"imnisui","color":"#a6177a","first":false}};
+  var ED = {"id":"avot","name":"אבות ובנים","pre":"61","away":["71","72"],"test":1,"sex":"m","trial":"nisui","other":{"id":"imahot","name":"אמהות ובנות","pre":"62","url":"imahot/","dir":"imahot/","trial":"imnisui","color":"#a6177a","first":false}};
 
   var TABLES = {
     settings: ['key', 'value', 'about'],
@@ -22,7 +22,7 @@ var Core = (function () {
     requests: ['id', 'type', 'family_id', 'child_id', 'payload', 'status', 'ts', 'handled', 'by'],
     log: ['id', 'ts', 'role', 'by', 'action', 'detail'],
     subs: ['id', 'family_id', 'endpoint', 'topics', 'status', 'ts'],
-    messages: ['id', 'ts', 'title', 'body', 'topic', 'audience', 'families', 'status', 'sent', 'by'],
+    messages: ['id', 'ts', 'title', 'body', 'topic', 'audience', 'families', 'status', 'sent', 'by', 'ask'],
     grands: ['id', 'date', 'prizes', 'status', 'opened', 'closed', 'by', 'opened_on'],
     grand_entries: ['id', 'grand_id', 'child_id', 'tickets', 'ts'],
     grand_wins: ['id', 'grand_id', 'child_id', 'prize', 'ts', 'by', 'canceled'],
@@ -43,7 +43,8 @@ var Core = (function () {
     program: 'אבות ובנים', every: '10', reward: 'פיצה', winners: '4', grand_winners: '4', raffle_skip: '0',
     when: '', announcement: '', manager: '', manager_phone: '', pay_link: '', pay_name: 'פייבוקס',
     donate_text: '', goal: '0', show_goal: '0', grades: 'גן,א,ב,ג,ד,ה,ו,ז,ח', parent_progress: '1', join_open: '1', auto_card: '1', paper: '0', printed: '0', pre_from: '501', topics: 'תזכורת לפני המפגש,אירועים מיוחדים,פרסים והגרלות', push_pub: '',
-    siyum_text: '', levels: LEVELS, iluy: '', values: VALUES
+    siyum_text: '', levels: LEVELS, iluy: '', values: VALUES,
+    donate_on: '0', card_link: '', card_name: 'אשראי או ביט, דרך העמותה', bank_text: ''
   };
   /* הסבר לכל שורה בלשונית ההגדרות. נכתב לגיליון בכל עדכון גרסה */
   var APP = 'אפשר לשנות באפליקציה: עוד, הגדרות. ', OFF = 'לא בשימוש כרגע. שמור לתרומות, שעוד לא נפתחו להורים.', ABOUT = {
@@ -69,9 +70,13 @@ var Core = (function () {
     printed: APP + 'המספר האחרון שהודפס. מספר גבוה ממנו לא נרשם בסריקה. 0: בלי בדיקה. מתעדכן לבד בהדפסה.',
     pre_from: APP + 'מאיזה מספר מתחילים כרטיסים של הרשמה מראש, כדי לא להתנגש עם הערימה המודפסת.',
     announcement: 'לא בשימוש. במקומה יש ״הודעות להורים״.',
-    pay_link: OFF,
-    pay_name: OFF,
-    donate_text: OFF,
+    donate_on: APP + '1: אזור התרומות מופיע אצל ההורים. 0: לא מופיע.',
+    pay_link: APP + 'הקישור לקבוצת הפייבוקס. ריק: הכפתור לא מופיע.',
+    pay_name: APP + 'מה כתוב על הכפתור של הקישור הראשון.',
+    card_link: APP + 'קישור לתרומה באשראי או בביט, דרך עמותה. ריק: הכפתור לא מופיע.',
+    card_name: APP + 'מה כתוב על הכפתור של הקישור השני.',
+    bank_text: APP + 'פרטי ההעברה הבנקאית, כמה שורות. ריק: לא מופיע.',
+    donate_text: APP + 'הטקסט בראש אזור התרומות ובבקשות שנשלחות.',
     goal: OFF,
     show_goal: OFF,
     key_admin: 'לא לשנות ולא לשתף. הסיסמה שבתוך קישור הניהול. מי שמחזיק בה רואה ומשנה הכול.',
@@ -83,7 +88,7 @@ var Core = (function () {
     server_ok: 'לא לשנות. מספר הגרסה שאושרה לשרת.'
   };
   var PUBLIC = ['program', 'every', 'reward', 'when', 'announcement', 'manager', 'manager_phone', 'pay_link', 'pay_name',
-    'donate_text', 'grades', 'parent_progress', 'join_open', 'topics', 'push_pub', 'siyum_text', 'levels', 'iluy', 'values'];
+    'donate_text', 'donate_on', 'card_link', 'card_name', 'bank_text', 'grades', 'parent_progress', 'join_open', 'topics', 'push_pub', 'siyum_text', 'levels', 'iluy', 'values'];
   var KEYS = ['key_admin', 'key_pizza'], SECRETS = ['key_claim', 'push_key']; /* הסודות: קוד הספחים וחתימת ההתראות */
 
   /* ---------- עזר ---------- */
@@ -115,11 +120,12 @@ var Core = (function () {
     var n = int(m[2]);
     return n && pad((n * 37 + 11) % 97, 2) === m[3] ? n : 0;
   }
-  /* למה ברקוד שנקרא לא נקלט: כרטיס או ספח של המערכת השנייה, ספח של הורים, ספרות ביקורת שגויות, או משהו שלא שלנו */
+  /* למה ברקוד שנקרא לא נקלט: כרטיס או ספח של הניסוי במערכת האמיתית ולהפך (FR-1215), של התוכנית השנייה, ספח של הורים, ספרות ביקורת שגויות, או משהו שלא שלנו */
   function readCode(s) {
-    var t = String(s || '').trim(), n = decode(t), m; if (n) return { n: n };
+    var t = String(s || '').trim(), n = decode(t), m, i; if (n) return { n: n };
+    for (i = 0; i < ED.away.length; i++) if ((n = decodeOf(t, ED.away[i]))) return { bad: 'env', n: n };
     var o = ED.other, his = o ? decodeOf(t, o.pre) : 0; if (his) return { bad: 'sister', n: his };
-    m = /#c=(\d{1,4})-[A-Za-z0-9]{6}$/.exec(t); if (m) return { bad: o && (t.indexOf('/' + (o.dir || ED.id + '/')) >= 0) === !!o.dir ? 'sister' : 'stub', n: int(m[1]) };
+    m = /#c=(\d{1,4})(?:-[A-Za-z0-9]{6})?$/.exec(t); if (m) return (t.indexOf('/nisui/') >= 0) !== !!ED.test ? { bad: 'env', n: int(m[1]) } : { bad: o && (t.indexOf('/' + (o.dir || ED.id + '/')) >= 0) === !!o.dir ? 'sister' : 'stub', n: int(m[1]) };
     return { bad: /^\d{8}$/.test(t) && t.slice(0, 2) === ED.pre ? 'broken' : 'foreign' };
   }
   /* מספר גבוה מכל מה שהודפס. בדיקת סבירות במכשיר הסורק: השרת לא דוחה, כדי שסימון בלי קליטה לא יימחק */
@@ -559,13 +565,13 @@ var Core = (function () {
   function topicsOf(db) { return setting(db, 'topics').split(',').map(function (x) { return x.trim(); }).filter(Boolean); }
   function audience(db, who, st, day) {
     /* מחזיר את המשפחות לפי הקבוצה שנבחרה. אין קבוצה לפי מי הגיע ומי לא */
-    st = st || stats(db); var m = /^grade:(.+)$/.exec(who || ''), out = {};
+    st = st || stats(db); var m = /^grade:(.+)$/.exec(who || ''), one = /^fam:(.+)$/.exec(who || ''), out = {}; if (one) return db.families.some(function (f) { return f.id === one[1] && f.status === 'active'; }) ? [one[1]] : []; /* משפחה אחת. FR-026 */
     db.children.forEach(function (k) { if (k.status === 'active' && k.family_id && (who === 'all' || (who === 'reward' && st.by.get(k.id).owed > 0) || (m && gradeOf(k, day) === m[1]))) out[k.family_id] = 1; });
     return Object.keys(out);
   }
   function inbox(db, famId) {
     return db.messages.filter(function (m) { return m.status !== 'canceled' && (m.audience === 'all' || (',' + m.families + ',').indexOf(',' + famId + ',') >= 0); })
-      .sort(function (a, b) { return a.ts < b.ts ? 1 : -1; }).slice(0, 12).map(function (m) { return pick(m, ['id', 'ts', 'title', 'body', 'topic']); });
+      .sort(function (a, b) { return a.ts < b.ts ? 1 : -1; }).slice(0, 12).map(function (m) { return pick(m, ['id', 'ts', 'title', 'body', 'topic', 'ask']); });
   }
   /* מה להציג בהתראה: רק נושאים שהמכשיר הזה בחר, מאז שנרשם וב-12 השעות שבהן התראה עוד יכולה להגיע. המכשיר מדלג על מה שכבר הציג */
   function pushed(db, famId, endpoint, now) {
@@ -577,7 +583,7 @@ var Core = (function () {
     var id = 'm_' + c.id; if (get(db, 'messages', id)) return { id: id };
     var title = clean(d.title, 60) || fail('חסרה כותרת'), who = String(d.audience || 'all'), topic = clean(d.topic, 40), f = audience(db, who, null, c.day);
     if (topicsOf(db).indexOf(topic) < 0) fail('בוחרים נושא'); if (!f.length) fail('אין משפחות בקבוצה הזאת');
-    put(db, c, 'messages', { id: id, ts: c.ts, title: title, body: clean(d.body, 300), topic: topic, audience: who, families: who === 'all' ? '' : f.join(','), status: 'queued', sent: '', by: c.by });
+    put(db, c, 'messages', { id: id, ts: c.ts, title: title, body: clean(d.body, 300), topic: topic, audience: who, families: who === 'all' ? '' : f.join(','), status: 'queued', sent: '', by: c.by, ask: d.ask === '1' && setting(db, 'donate_on') === '1' ? '1' : '' });
     return { id: id, families: f.length };
   });
   act('message.cancel', ADM, function (db, d, c) { need(db, 'messages', d.id); put(db, c, 'messages', { id: d.id, status: 'canceled' }); });
@@ -619,6 +625,13 @@ var Core = (function () {
   }
   act('child.add', STAFF, function (db, d, c) {
     var was = get(db, 'children', 'c_' + c.id); if (was) return { id: was.id, card: was.card };
+    /* FR-022: שני אנשים רשמו את אותו ילד על אותו כרטיס, או שהכרטיס כבר נסרק בלי שם בטלפון אחר. זה אותו ילד, ולא נוצר שני */
+    var on = int(d.card) ? childByCard(db, int(d.card)) : null, o = on && on.state === 'ok' ? on.child : null;
+    if (o && ((!o.first && !o.last) || sameName(o.first + ' ' + o.last, d.first + ' ' + d.last))) {
+      var g = grade(db, d.grade), u = { id: o.id }; if (!o.first) u.first = clean(d.first, 40) || fail('חסר שם פרטי'); if (!o.last) u.last = clean(d.last, 40) || fail('חסר שם משפחה'); if (d.sex !== undefined && !o.first) u.sex = sexOf(d.sex); if (g && !o.grade) { u.grade = g; u.grade_on = c.day; } if (int(d.opening) > 0 && !o.old_in) { u.opening = String(Math.min(9999, int(d.opening))); u.old_in = c.day; }
+      if (!o.family_id && d.family && d.family.phone1) u.family_id = addFamily(db, c, d.family).id; put(db, c, 'children', u);
+      if (d.session_id) A['att.mark'].run(db, { session_id: d.session_id, child_id: o.id, method: 'new' }, c); c.alias = c.alias || {}; c.alias['c_' + c.id] = o.id; return { id: o.id, card: o.card, same: true };
+    }
     var fam = d.family_id ? need(db, 'families', d.family_id) : (d.family && (d.family.phone1 || d.family.name)) ? addFamily(db, c, d.family) : null;
     var k = addChild(db, c, d, fam);
     if (d.session_id) A['att.mark'].run(db, { session_id: d.session_id, child_id: k.id, method: 'new' }, c);
@@ -858,8 +871,8 @@ var Core = (function () {
   act('settings.set', ADM, function (db, d, c) {
     Object.keys(d.values || {}).forEach(function (k) {
       if (!(k in DEFAULTS)) return;
-      var v = k === 'values' ? String(d.values[k] || '').split(/\r?\n/).map(function (l) { return clean(l, 300); }).filter(Boolean).slice(0, 20).join('\n') : clean(d.values[k], 400);
-      if (k === 'pay_link' && v && !/^https:\/\/[^\s"'<>]+$/.test(v)) fail('קישור התשלום חייב להתחיל ב-https');
+      var v = k === 'bank_text' || k === 'donate_text' ? String(d.values[k] || '').split(/\r?\n/).map(function (l) { return clean(l, 200); }).filter(Boolean).slice(0, 12).join('\n') : k === 'values' ? String(d.values[k] || '').split(/\r?\n/).map(function (l) { return clean(l, 300); }).filter(Boolean).slice(0, 20).join('\n') : clean(d.values[k], 400);
+      if ((k === 'pay_link' || k === 'card_link') && v && !/^https:\/\/[^\s"'<>]+$/.test(v)) fail('קישור לתרומה חייב להתחיל ב-https');
       if (k === 'every') v = String(Math.max(1, Math.min(100, int(v, 10))));
       if (k === 'winners' || k === 'grand_winners') v = String(Math.max(1, Math.min(20, int(v, 4))));
       if (k === 'manager_phone') v = phone(v);
@@ -919,7 +932,8 @@ var Core = (function () {
   }
 
   function pick(o, ks) { var r = {}; ks.forEach(function (k) { r[k] = o[k]; }); return r; }
-  function pub(db) { var s = {}; PUBLIC.forEach(function (k) { s[k] = setting(db, k); }); return s; }
+  /* FR-025: כשהתרומות כבויות, גם הקישורים והחשבון לא נשלחים לאף הורה */
+  function pub(db) { var s = {}; PUBLIC.forEach(function (k) { s[k] = setting(db, k); }); if (s.donate_on !== '1') ['pay_link', 'card_link', 'bank_text', 'donate_text'].forEach(function (k) { s[k] = ''; }); return s; }
 
   function kidCard(db, k, st) {
     var x = st.by.get(k.id), r = pick(x, ['total', 'count', 'inCard', 'toNext', 'earned', 'given', 'owed', 'streak', 'best', 'wins', 'tickets', 'all', 'pending']);
@@ -1005,12 +1019,20 @@ var Core = (function () {
     if (setting(db, 'show_goal') === '1' && int(setting(db, 'goal')) > 0) v.fund = { goal: int(setting(db, 'goal')), raised: funds(db).inn };
     return v;
   }
+  /* FR-027: מי תרם וכמה. רק מה שאושר. תורם שהוא משפחה רשומה מזוהה לפיה, ואחר לפי השם שנכתב */
+  function donors(db, from, to) {
+    var m = {}; db.donations.forEach(function (d) { if (d.status !== 'confirmed' || (from && d.date < from) || (to && d.date > to)) return; var k = d.family_id || 'n:' + words(d.name).join(' '), x = m[k] = m[k] || { name: d.name || 'אנונימי', n: 0, sum: 0, last: '', how: {} }; x.n++; x.sum += +d.amount; if (d.date > x.last) x.last = d.date; x.how[d.method || 'לא צוין'] = 1; });
+    return Object.keys(m).map(function (k) { var x = m[k]; x.how = Object.keys(x.how).join(', '); return x; }).sort(function (a, b) { return b.sum - a.sum; });
+  }
   function funds(db) {
     var i = 0, o = 0, w = 0;
     db.donations.forEach(function (d) { if (d.status === 'confirmed') i += +d.amount; else if (d.status === 'declared') w += +d.amount; });
     db.expenses.forEach(function (e) { if (live(e)) o += +e.amount; });
     return { inn: i, out: o, wait: w, balance: i - o };
   }
+
+  /* סימן שמשתנה בכל שינוי במאגר הילדים, בערב או בהגדרות. לפיו טלפון אחר יודע לבקש הכול מחדש. FR-022 */
+  function rev(db) { for (var i = db.log.length - 1; i >= 0; i--) if (!/^(study|push|request|draw|donation|expense|msg|family\.email)/.test(db.log[i].action)) return db.log[i].id; return ''; }
 
   /* נקודת כניסה אחת לשרת: זיהוי, הרצת פעולות, תשובה */
   function handle(db, req, env) {
@@ -1024,6 +1046,7 @@ var Core = (function () {
     if (req.by && !ctx.pass && ctx.role !== 'family' && ctx.role !== 'public') ctx.by = ctx.by + ' · ' + clean(req.by, 20);
     if (req.inbox) return ctx.role === 'family' ? { ok: true, role: 'family', messages: pushed(db, ctx.familyId, req.sub, env.now) } : { ok: false, error: 'auth', message: '' }; /* בשביל ההתראה: בלי שום נתון אחר */
     var results = acts.slice(0, ctx.role === 'public' ? 1 : ctx.role === 'family' ? 5 : 300).map(function (a) {
+      /* הטלפון נתן לילד מזהה זמני, והשרת גילה שהוא כבר רשום: גם הפעולות הבאות שלו שייכות לילד הרשום */ if (ctx.alias && a && a.data) ['id', 'child_id'].forEach(function (f) { if (ctx.alias[a.data[f]]) a.data[f] = ctx.alias[a.data[f]]; });
       try { return { id: a.id, ok: true, out: run(db, a, ctx) }; } catch (e) { return { id: a && a.id, ok: false, error: e.user ? e.message : 'שגיאה: ' + e.message }; }
     });
     var out = { ok: true, role: ctx.role, results: results, changes: Array.from(ctx.changes.values()) };
@@ -1032,6 +1055,7 @@ var Core = (function () {
     if (req.pulse && (ctx.role === 'admin' || ctx.role === 'helper')) {
       out.pulse = { session: get(db, 'sessions', req.pulse) || null, kids: db.children.length, attendance: db.attendance.filter(function (a) { return a.session_id === req.pulse; }), draws: db.draws.filter(function (x) { return x.session_id === req.pulse; }) };
     } else out.view = view(db, ctx);
+    if (ctx.role === 'admin' || ctx.role === 'helper') out.rev = rev(db);
     if (req.claim && out.view && (ctx.role === 'public' || ctx.role === 'family')) out.view.claim = peek(db, req.claim);
     return out;
   }
@@ -1073,6 +1097,7 @@ var Core = (function () {
     trend(db, st, { by: 'm', full: 1 }).rows.forEach(function (r) { T['BI חודשים'].push([r.key, hebYear(schoolYear(r.key + '-01')), r.nights, r.avg, r.max, r.kids, r.fresh, r.nograde, r.pizzas, r.wins, sumIn(db.donations, function (d) { return d.status === 'confirmed'; }, r.key), sumIn(db.expenses, live, r.key)]); });
     T['BI סיום ספרים'] = [['ספר'].concat(WHO, ['מפגשים שהגיע', 'מפגשים בספר', 'יחידות שלמד', 'יחידות בספר', 'סיים', 'נקבע לפי', 'כמה חסר'])];
     db.books.forEach(function (b) { var r = bookReport(db, b.id, st); r.rows.forEach(function (q) { T['BI סיום ספרים'].push([b.name].concat(who(q.child, b.end || day), [q.attended, r.sessions, q.units, int(b.units), q.finished ? 'כן' : 'לא', q.how, q.gap])); }); });
+    T['BI תורמים'] = [['שם', 'סך הכול', 'כמה תרומות', 'האחרונה', 'איך']]; donors(db).forEach(function (x) { T['BI תורמים'].push([x.name, x.sum, x.n, x.last, x.how]); });
     T['BI כספים'] = [['תאריך', 'סוג', 'קטגוריה', 'שם', 'אמצעי', 'סכום', 'סטטוס']];
     db.donations.forEach(function (d) { if (d.status !== 'canceled') T['BI כספים'].push([d.date, 'תרומה', d.purpose, d.name, d.method, +d.amount, d.status === 'confirmed' ? 'התקבל' : 'ממתין לאישור']); });
     db.expenses.forEach(function (e) { if (live(e)) T['BI כספים'].push([e.date, 'הוצאה', e.category, e.note, '', -e.amount, 'שולם']); });
@@ -1081,6 +1106,6 @@ var Core = (function () {
 
   return { TABLES: TABLES, DEFAULTS: DEFAULTS, ABOUT: ABOUT, KEYS: KEYS, empty: empty, get: get, put: put, setting: setting, run: run, ED: ED, handle: handle, auth: auth, passState: passState, view: view, stats: stats, bookReport: bookReport,
     plan: plan, span: span, spanItems: spanItems, spanLabel: spanLabel, chunk: chunk, pack: pack, unpack: unpack, nextStudy: nextStudy, books: cat, heb: heb,
-    present: present, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, grandOn: grandOn, nextGrand: nextGrand, childByCard: childByCard, family: family, road: road, levels: levels, values: values, shelf: shelf, trend: trend, schoolYear: schoolYear, hebYear: hebYear, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, splitName: splitName, find: find, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
+    present: present, donors: donors, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, grandOn: grandOn, nextGrand: nextGrand, childByCard: childByCard, family: family, road: road, levels: levels, values: values, shelf: shelf, trend: trend, schoolYear: schoolYear, hebYear: hebYear, nextCard: nextCard, claimCode: claimCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, splitName: splitName, find: find, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

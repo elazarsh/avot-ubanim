@@ -13,7 +13,7 @@ const Pwa = {
 Object.assign(Pwa, {
   quiet: TRIAL ? 4000 : 15000, tap: Date.now(), fresh: false, looked: Date.now(),
   swap() {
-    if (!this.fresh || App.sheets.length || Scan.on || StubCam.on || Raffle.on || Print.on || App.out.length || App.claim || busy || Object.keys(App.mk || {}).length || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
+    if (!this.fresh || App.sheets.length || Scan.on || StubCam.on || CardCam.on || Raffle.on || Print.on || App.out.length || App.claim || busy || Object.keys(App.mk || {}).length || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
     if (document.hidden || Date.now() - this.tap >= this.quiet) { this.fresh = false; location.reload(); }
   },
   /* אפליקציה מותקנת יכולה להישאר פתוחה ימים. בכל חזרה אליה בודקים אם יש גרסה, לכל היותר פעם בעשר דקות */
