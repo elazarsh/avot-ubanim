@@ -43,7 +43,7 @@ var Core = (function () {
   var DEFAULTS = {
     program: 'אמהות ובנות', every: '10', reward: 'פיצה', winners: '4', grand_winners: '4', raffle_skip: '0',
     when: '', announcement: '', manager: '', manager_phone: '', pay_link: '', pay_name: 'פייבוקס',
-    donate_text: '', goal: '0', show_goal: '0', grades: 'גן,א,ב,ג,ד,ה,ו,ז,ח', parent_progress: '1', join_open: '0', auto_card: '1', paper: '0', printed: '0', pre_from: '501', topics: 'תזכורת לפני המפגש,אירועים מיוחדים,פרסים והגרלות', push_pub: '',
+    donate_text: '', goal: '0', show_goal: '0', grades: 'גן,א,ב,ג,ד,ה,ו,ז,ח', parent_progress: '1', join_open: '0', code_next: '0', auto_card: '1', paper: '0', printed: '0', pre_from: '501', topics: 'תזכורת לפני המפגש,אירועים מיוחדים,פרסים והגרלות', push_pub: '',
     siyum_text: '', levels: LEVELS, iluy: '', values: VALUES,
     donate_on: '0', card_link: '', card_name: 'אשראי או ביט, דרך העמותה', bank_text: ''
   };
@@ -66,6 +66,7 @@ var Core = (function () {
     topics: APP + 'נושאי ההודעות שהורה יכול לבחור לקבל עליהם התראה, מופרדים בפסיק.',
     paper: APP + 'תקופת המעבר מהכרטיסיות הישנות. 1: קולטים חתימות מהנייר. 0: נספרות רק סריקות.',
     join_open: APP + 'הרשמה מראש של הורים בלי כרטיס. 1: פתוחה. 0: סגורה.',
+    code_next: APP + 'הקוד שההורים מתחברים איתו. 0: עד חצות של הערב. 1: גם ביום שאחרי.',
     parent_progress: APP + 'הורים מסמנים מה למדו בבית. 1: כן. 0: לא.',
     auto_card: APP + 'כרטיס חדש מהערימה נרשם לבד בסריקה הראשונה. 1: כן. 0: מופיעה שגיאה.',
     printed: APP + 'המספר האחרון שהודפס. מספר גבוה ממנו לא נרשם בסריקה. 0: בלי בדיקה. מתעדכן לבד בהדפסה.',
@@ -158,8 +159,9 @@ var Core = (function () {
   /* FR-717: הקוד של הכרטיס עכשיו. turn הוא מזהה האיפוס האחרון, ובלי איפוס הוא ריק והקוד הוא זה שעל הספח. הקוד עצמו לא נשמר בשום מקום */
   function cardCode(db, card) { var s = setting(db, 'key_claim'), x = get(db, 'cards', int(card)); return s ? claimCode(s + (x && x.turn ? ':' + x.turn : ''), card) : ''; }
   function codeOk(db, card, given) { var n = int(card), k = n > 0 && n <= 9999 ? cardCode(db, n) : ''; return !!k && k === String(given || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
-  /* 022, FR-2201: קוד הערב. שש ספרות לכל מי שנמצא באולם, אחרות בכל ערב, מפתיחת הערב ועד חצות. לא נשמר בשום מקום */
-  function eveOf(db, day) { return db.sessions.filter(function (s) { return s.date === day && s.status !== 'canceled'; }).sort(function (a, b) { return a.opened < b.opened ? 1 : -1; })[0]; }
+  /* 022, FR-2201: קוד הערב. שש ספרות לכל מי שהיה בערב, אחרות בכל ערב, מפתיחת הערב ועד חצות. לא נשמר בשום מקום */
+  /* הקוד עובד עד חצות של הערב. מנהל יכול להאריך עד סוף היום שאחריו, כי יש מי שפותח את ההודעה רק למחרת */
+  function eveOf(db, day) { var y = setting(db, 'code_next') === '1' ? dayPlus(day, -1) : day; return db.sessions.filter(function (s) { return (s.date === day || s.date === y) && s.status !== 'canceled'; }).sort(function (a, b) { return a.date !== b.date ? (a.date < b.date ? 1 : -1) : a.opened < b.opened ? 1 : -1; })[0]; }
   function eveCode(db, day) {
     var k = setting(db, 'key_claim'), s = k && eveOf(db, day), h; if (!s) return '';
     h = sha256((k + ':eve:' + s.id).split('').map(function (x) { return x.charCodeAt(0) & 255; })); return String(1e6 + ((h[0] * 16777216 + (h[1] << 16) + (h[2] << 8) + h[3]) % 1e6)).slice(1);
@@ -1182,6 +1184,6 @@ var Core = (function () {
 
   return { TABLES: TABLES, DEFAULTS: DEFAULTS, ABOUT: ABOUT, KEYS: KEYS, empty: empty, get: get, put: put, setting: setting, run: run, ED: ED, handle: handle, auth: auth, passState: passState, view: view, stats: stats, bookReport: bookReport,
     plan: plan, span: span, spanItems: spanItems, spanLabel: spanLabel, chunk: chunk, pack: pack, unpack: unpack, nextStudy: nextStudy, books: cat, heb: heb,
-    present: present, donors: donors, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, grandOn: grandOn, nextGrand: nextGrand, childByCard: childByCard, family: family, road: road, levels: levels, values: values, shelf: shelf, trend: trend, schoolYear: schoolYear, hebYear: hebYear, nextCard: nextCard, pile: pile, eveCode: eveCode, nameFits: nameFits, claimCode: claimCode, cardCode: cardCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, splitName: splitName, find: find, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
+    present: present, donors: donors, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, grandOn: grandOn, nextGrand: nextGrand, childByCard: childByCard, family: family, road: road, levels: levels, values: values, shelf: shelf, trend: trend, schoolYear: schoolYear, hebYear: hebYear, nextCard: nextCard, pile: pile, eveCode: eveCode, eveOf: eveOf, dayPlus: dayPlus, nameFits: nameFits, claimCode: claimCode, cardCode: cardCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, splitName: splitName, find: find, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

@@ -105,8 +105,10 @@ ACT.refresh = async () => {
   const b = snap0(), h = [...b.here].filter(x => !a.here.has(x)).length, k = [...b.kids.keys()].filter(x => !a.kids.has(x)).length, u = [...b.kids].filter(([x, v]) => a.kids.has(x) && a.kids.get(x) !== v).length, l = [h && plural(h, 'חתימה אחת', 'חתימות'), k && plural(k, 'בת חדשה אחת', 'בנות חדשות'), u && plural(u, 'עדכון לבת אחת', 'עדכונים לבנות')].filter(Boolean);
   toast(l.length ? 'התקבלו: ' + l.join(', ') : openSession() ? `הכול מעודכן. הגיעו הערב ${b.here.size}` : `הכול מעודכן. ${plural(active().length, 'בת אחת', 'בנות')} במאגר`);
 };
+/* הורה שהתחיל למלא את טופס החיבור: רענון מהרקע לא מוחק לו את מה שהקליד, ולא מחליף את הכפתור מתחת לאצבע */
+const filling = () => [...document.querySelectorAll('#app form:is([data-f=cfind],[data-f=clogin],[data-f=claim],[data-f=crec]) :is(input,textarea):not([type=hidden])')].some(x => x.type === 'checkbox' || x.type === 'radio' ? x.checked !== x.defaultChecked : x.value !== x.defaultValue);
 function render(force) {
-  const app = $('#app'), a = document.activeElement;
+  const app = $('#app'), a = document.activeElement; if (!force && !App.dead && filling()) { App.dirty = true; return; }
   if (!force && a && app.contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) { App.dirty = true; liveList(); return; }
   App.dirty = false; const y = scrollY;
   app.classList.toggle('nonav', App.role !== 'admin'); document.documentElement.classList.toggle('staff', AP === 'nihul' || isStaff() || App.role === 'pizza');
@@ -139,7 +141,7 @@ const loadView = () => App.early ? `<div class="band"><h1>עוד לא הגיע �
 const backBtn = () => LS.get('key0') ? `<button class="btn p" data-a="back0">${ic('back')}חזרה לניהול</button>` : '';
 /* 022: טלפון של הורה שנותק. חוזרים מכאן ישר למסך החיבור */
 ACT.rejoin = () => { LS.del('key'); location.hash = ''; boot(); };
-const deadView = () => AP === 'horim' && !HOSTED ? `<div class="band">${swBar()}<h1>הטלפון הזה לא מחובר</h1></div><div class="main"><p>החתימות שמורות, וצריך רק לחבר את הטלפון שוב: עם הזמנה מטלפון אחר במשפחה, או במפגש, עם הכרטיס והקוד שעל הלוח.</p><button class="btn p big" data-a="rejoin">חיבור הטלפון</button>${backBtn()}</div>` : `<div class="band">${swBar()}<h1>${esc(HOSTED ? 'אין גישה' : App.deadT || 'הקישור לא פעיל')}</h1></div><div class="main"><p>${esc(App.dead)}</p>${backBtn()}</div>`;
+const deadView = () => AP === 'horim' && !HOSTED ? `<div class="band">${swBar()}<h1>הטלפון הזה לא מחובר</h1></div><div class="main"><p>החתימות שמורות, וצריך רק לחבר את הטלפון שוב: עם הזמנה מטלפון אחר במשפחה, או אחרי המפגש הבא, עם הכרטיס והקוד שבהודעה.</p><button class="btn p big" data-a="rejoin">חיבור הטלפון</button>${backBtn()}</div>` : `<div class="band">${swBar()}<h1>${esc(HOSTED ? 'אין גישה' : App.deadT || 'הקישור לא פעיל')}</h1></div><div class="main"><p>${esc(App.dead)}</p>${backBtn()}</div>`;
 const noKey = () => `<div class="band"><div class="top"><span>${envTag()}</span></div><h1>ניהול אמהות ובנות</h1></div><div class="main"><p>פותחים את קישור הניהול, או מדביקים אותו כאן פעם אחת.</p><form class="col" data-f="paste"><input name="u" id="pasteU" class="ltr" required aria-label="קישור ניהול" autocomplete="off"><button class="btn p big" type="submit">כניסה</button></form></div>`;
 FORM.paste = o => { const m = /k=([\w-]{12,})/.exec(o.u) || /(?:^|[^0-9a-f])([0-9a-f]{32})(?![0-9a-f])/i.exec(o.u); if (!m) return toast('זה לא קישור ניהול', { err: 1 }); LS.set('key', m[1].toLowerCase()); location.hash = '#k=' + m[1].toLowerCase(); boot(); };
 
