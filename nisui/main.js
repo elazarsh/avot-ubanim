@@ -137,7 +137,9 @@ const swNew = () => { try { return ED.other && AP !== 'nihul' && localStorage.ge
 const loadView = () => App.early ? `<div class="band"><h1>עוד לא הגיע הערב</h1></div><div class="main"><p>הקישור הזה יעבוד ב${hd(App.early)}. שומרים אותו, ופותחים אותו שוב באותו ערב.</p>${backBtn()}</div>` : `<div class="band">${swBar()}<h1>אבות ובנים</h1></div><div class="main"><div class="empty">${App.net === 'off' ? HOSTED ? esc(App.neterr) + '. מנסה שוב מעצמו.' : 'אין קליטה כרגע. מנסה שוב מעצמו.' : 'טוען את הנתונים'}</div></div>`;
 /* המנהל שפתח בטלפון שלו קישור ששלח למישהו אחר חוזר לכניסה שלו */
 const backBtn = () => LS.get('key0') ? `<button class="btn p" data-a="back0">${ic('back')}חזרה לניהול</button>` : '';
-const deadView = () => `<div class="band">${swBar()}<h1>${esc(HOSTED ? 'אין גישה' : App.deadT || 'הקישור לא פעיל')}</h1></div><div class="main"><p>${esc(App.dead)}</p>${backBtn()}</div>`;
+/* 022: טלפון של הורה שנותק. חוזרים מכאן ישר למסך החיבור */
+ACT.rejoin = () => { LS.del('key'); location.hash = ''; boot(); };
+const deadView = () => AP === 'horim' && !HOSTED ? `<div class="band">${swBar()}<h1>הטלפון הזה לא מחובר</h1></div><div class="main"><p>החתימות שמורות, וצריך רק לחבר את הטלפון שוב: עם הזמנה מטלפון אחר במשפחה, או במפגש, עם הכרטיס והקוד שעל הלוח.</p><button class="btn p big" data-a="rejoin">חיבור הטלפון</button>${backBtn()}</div>` : `<div class="band">${swBar()}<h1>${esc(HOSTED ? 'אין גישה' : App.deadT || 'הקישור לא פעיל')}</h1></div><div class="main"><p>${esc(App.dead)}</p>${backBtn()}</div>`;
 const noKey = () => `<div class="band"><div class="top"><span>${envTag()}</span></div><h1>ניהול אבות ובנים</h1></div><div class="main"><p>פותחים את קישור הניהול, או מדביקים אותו כאן פעם אחת.</p><form class="col" data-f="paste"><input name="u" id="pasteU" class="ltr" required aria-label="קישור ניהול" autocomplete="off"><button class="btn p big" type="submit">כניסה</button></form></div>`;
 FORM.paste = o => { const m = /k=([\w-]{12,})/.exec(o.u) || /(?:^|[^0-9a-f])([0-9a-f]{32})(?![0-9a-f])/i.exec(o.u); if (!m) return toast('זה לא קישור ניהול', { err: 1 }); LS.set('key', m[1].toLowerCase()); location.hash = '#k=' + m[1].toLowerCase(); boot(); };
 
@@ -198,13 +200,13 @@ if (Nav.ok) { addEventListener('popstate', e => Nav.pop(e)); addEventListener('p
 
 /* ---------- הפעלה ---------- */
 function boot() {
-  /* הקישור הקצר שעל הספח, ומי שמקליד רק את הכתובת */ if (!AP && !DEMO && !HOSTED && /^(#c=.*|#join)?$/.test(location.hash)) return location.replace('horim/' + location.hash);
+  /* הקישור הקצר שעל הספח, ומי שמקליד רק את הכתובת */ if (!AP && !DEMO && !HOSTED && /^(#c=.*|#join|#j=\w+)?$/.test(location.hash)) return location.replace('horim/' + location.hash);
   moveHome(); if (App.view) shut(1);
-  const h = location.hash, m = /[#&]k=([\w-]+)/.exec(h), c = /^#c=(\d{1,4})(?:-\w{6})?([nt])?$/.exec(h); /* n, t: קישור שנשלח עם קוד חדש, לכרטיס שעוד לא חובר או שכבר חובר. FR-718 */ /* גם אם הקוד בתוך הקישור, מכרטיס שהודפס קודם, לא ממלאים אותו. ההורה מקליד. FR-713 */
+  const h = location.hash, inv = /^#j=(\w{24,64})$/.exec(h) /* הזמנה לעוד טלפון, 022 */, m = /[#&]k=([\w-]+)/.exec(h), c = /^#c=(\d{1,4})(?:-\w{6})?([nt])?$/.exec(h); /* n, t: קישור שנשלח עם קוד חדש, לכרטיס שעוד לא חובר או שכבר חובר. FR-718 */ /* גם אם הקוד בתוך הקישור, מכרטיס שהודפס קודם, לא ממלאים אותו. ההורה מקליד. FR-713 */
   if (DEMO) { App.key = Demo.keys[App.demoRole]; }
   else if (HOSTED) App.key = 'hosted-admin';
-  else { const was = LS.get('key'); if (m && m[1] === LS.get('key0')) LS.del('key0'); else if (m && was && was !== m[1] && LS.get('view:' + was.slice(0, 10))?.role === 'admin') LS.set('key0', was); App.key = h === '#join' ? 'join' : m ? m[1] : LS.get('key') || (AP === 'nihul' ? TRIAL ? Trial.keys.admin : '' : 'join'); if (m) LS.set('key', m[1]); }
-  if (App.key && App.key === LS.get('key0')) LS.del('key0'); App.by = LS.get('by') || ''; App.dead = App.deadT = App.early = ''; App.lost = 0; App.view = App.db = null; App.mk = null; App.role = ''; App.out = DEMO ? [] : LS.get('out:' + slot()) || []; App.tab = 'home'; App.sub = ''; App.full = true; App.claim = c ? { card: c[1], code: '' } : null; App.ui.cs = c && c[2] === 't' && App.key === 'join' ? 'login' : ''; App.ui.cnew = c && c[2] ? 1 : 0; if (h === '#join') App.ui.reg = 1;
+  else { const was = LS.get('key'); if (m && m[1] === LS.get('key0')) LS.del('key0'); else if (m && was && was !== m[1] && LS.get('view:' + was.slice(0, 10))?.role === 'admin') LS.set('key0', was); App.key = h === '#join' || inv ? 'join' : m ? m[1] : LS.get('key') || (AP === 'nihul' ? TRIAL ? Trial.keys.admin : '' : 'join'); if (m) LS.set('key', m[1]); }
+  if (App.key && App.key === LS.get('key0')) LS.del('key0'); App.by = LS.get('by') || ''; App.dead = App.deadT = App.early = ''; App.lost = 0; App.view = App.db = null; App.mk = null; App.role = ''; App.out = DEMO ? [] : LS.get('out:' + slot()) || []; App.tab = 'home'; App.sub = ''; App.full = true; App.claim = c ? { card: c[1], code: '' } : null; App.ui.cs = c && c[2] === 't' && App.key === 'join' ? 'login' : ''; App.ui.cnew = c && c[2] ? 1 : 0; App.ui.inv = inv ? inv[1] : ''; if (h === '#join') App.ui.reg = 1;
   Nav.start(); if (!App.key) { $('#app').innerHTML = noKey(); return; }
   const v = !DEMO && LS.get('view:' + slot()); if (v) setView(v);
   render(1); flush(true).then(() => { if (App.role === 'family' && !DEMO && !HOSTED && !TRIAL) Pwa.keep(App.key); if (App.role === 'family') Study.send(); if (c && App.role && !isStaff()) codeFocus(); if (DEMO && App.role === 'public' && !App.claim && Demo.sample) { App.claim = Demo.sample(); render(1); } });

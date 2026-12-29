@@ -79,6 +79,8 @@ async function saveFile(name, text) {
   if (window.claude?.use) { const d = await claude.use('downloads'); if (!d) return toast('הורדת קבצים לא זמינה כאן', { err: 1 }); try { await d.save({ filename: name, data: text }); } catch (e) { if (e.code !== 'declined') toast(e.code === 'host_unavailable' ? 'באפליקציה אי אפשר לשמור קבצים. פותחים את הדף בדפדפן' : 'הקובץ לא נשמר', { err: 1 }); } return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
+/* קובץ מוכן: נשמר בטלפון, או נשלח ישר דרך ״שיתוף״ */
+function saveBlob(name, blob) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
 const csv = rows => '\ufeff' + rows.map(r => r.map(c => { let s = String(c ?? ''); if (/^[=+@]/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',')).join('\r\n');
 async function copy(t) { try { await navigator.clipboard.writeText(t); toast('הועתק'); } catch { openSheet({ title: 'העתקה ידנית', html: () => `<textarea readonly>${esc(t)}</textarea>` }); } }
 const wa = (p, text) => `https://wa.me/${p ? '972' + p.replace(/^0/, '') : ''}?text=${encodeURIComponent(text)}`;
