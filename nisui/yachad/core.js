@@ -23,7 +23,7 @@ var Core = (function () {
     log: ['id', 'ts', 'role', 'by', 'action', 'detail'],
     subs: ['id', 'family_id', 'endpoint', 'topics', 'status', 'ts'],
     messages: ['id', 'ts', 'title', 'body', 'topic', 'audience', 'families', 'status', 'sent', 'by', 'ask'],
-    grands: ['id', 'date', 'prizes', 'status', 'opened', 'closed', 'by', 'opened_on', 'remind'], /* remind 1: תזכורת להורים יוצאת לבד. FR-2307 */
+    grands: ['id', 'date', 'prizes', 'status', 'opened', 'closed', 'by', 'opened_on', 'remind', 'before'], /* remind 1: תזכורת להורים יוצאת לבד. FR-2307. before 1: נערכה בלי האפליקציה, וכל מה שנחתם עד אליה כבר השתתף. FR-811 */
     grand_entries: ['id', 'grand_id', 'child_id', 'tickets', 'ts'],
     grand_wins: ['id', 'grand_id', 'child_id', 'prize', 'ts', 'by', 'canceled'],
     old_cards: ['id', 'child_id', 'date', 'src', 'ts', 'canceled', 'name', 'no', 'grade'], /* כרטיסיות נייר שהתמלאו לפני המערכת, שורה לכל שובר פיצה. בלי ילד: מחכה לשיוך */
@@ -293,7 +293,9 @@ var Core = (function () {
     db.attendance.forEach(function (a) { if (live(a) && okSes[a.session_id]) { var m = here.get(a.child_id); if (!m) here.set(a.child_id, m = new Map()); m.set(a.session_id, a); } });
     db.pizzas.forEach(function (p) { if (live(p)) given.set(p.child_id, (given.get(p.child_id) || 0) + 1); });
     db.draws.forEach(function (d) { if (live(d)) wins.set(d.child_id, (wins.get(d.child_id) || 0) + 1); });
-    db.grand_entries.forEach(function (e) { var g = get(db, 'grands', e.grand_id); if (g && g.status !== 'canceled') used.set(e.child_id, (used.get(e.child_id) || 0) + int(e.tickets)); });
+    /* הגרלה שנערכה בלי האפליקציה מאפסת: כרטיסיות שהתמלאו עד אליה, בנייר או כאן, כבר השתתפו. הנייר תמיד מלפניה, גם אם הוא מדווח אחר כך */
+    var held = db.grands.reduce(function (m, g) { return g.status === 'done' && !g.opened && g.before === '1' && g.date > m ? g.date : m; }, ''), dayOf = {}; ses.forEach(function (s) { dayOf[s.id] = s.date; });
+    db.grand_entries.forEach(function (e) { var g = get(db, 'grands', e.grand_id); if (g && g.status !== 'canceled' && g.date > held) used.set(e.child_id, (used.get(e.child_id) || 0) + int(e.tickets)); });
     /* כרטיסיות נייר מלאות: הפיצה עליהן כבר ניתנה, ולכן הן נספרות רק להגרלה הגדולה, ורק אם התמלאו אחרי ההגרלה האחרונה שהייתה לפני המערכת */
     var olds = new Map(), cut = oldCut(db), paper = setting(db, 'paper') === '1';
     db.old_cards.forEach(function (o) { if (live(o)) { var q = olds.get(o.child_id); if (!q) olds.set(o.child_id, q = { all: 0, sack: 0 }); q.all++; if (o.date > cut) q.sack++; } });
@@ -303,11 +305,11 @@ var Core = (function () {
       /* רק מה שהילד עשה: כמה, ורצף. היעדרות ואחוז נוכחות לא מחושבים בכוונה, ADR 0006 */
       var streak = 0, best = 0, run = 0, i, at; ses.forEach(function (s) { if (m.has(s.id)) { run++; if (run > best) best = run; } else if (s.status !== 'open') run = 0; });
       for (i = ses.length - 1; i >= 0; i--) { at = m.has(ses[i].id); if (at) streak++; else if (ses[i].status !== 'open') break; }
-      var cards = Math.floor(total / every);
-      by.set(k.id, { girl: girl(k), pending: paper && !k.old_in && k.status === 'active', oldFull: o.sack, all: total + o.all * every, total: total, count: m.size, inCard: total % every, toNext: every - (total % every), earned: cards, given: g, owed: Math.max(0, cards - g), tickets: Math.max(0, cards + o.sack - (used.get(k.id) || 0)),
+      var cards = Math.floor(total / every), was = 0; if (held) { m.forEach(function (a, sid) { if (dayOf[sid] <= held) was++; }); was = Math.floor((int(k.opening) + was) / every); }
+      by.set(k.id, { girl: girl(k), pending: paper && !k.old_in && k.status === 'active', oldFull: o.sack, all: total + o.all * every, total: total, count: m.size, inCard: total % every, toNext: every - (total % every), earned: cards, given: g, owed: Math.max(0, cards - g), tickets: Math.max(0, cards - was + o.sack - (used.get(k.id) || 0)),
         streak: streak, best: best, wins: wins.get(k.id) || 0, here: m });
     });
-    return { every: every, sessions: ses, by: by };
+    return { every: every, sessions: ses, by: by, held: held };
   }
 
   /* ---------- הספר לפי סדר ההלכות. הלכה נכתבת 20:9, פרק ואז הלכה ---------- */
@@ -924,6 +926,11 @@ var Core = (function () {
     if (db.grands.some(function (g) { return g.id !== id && g.date === day && g.status !== 'canceled'; })) fail('כבר יש הגרלה גדולה בתאריך הזה');
     put(db, c, 'grands', { id: id, date: day, prizes: d.prizes === undefined ? undefined : clean(d.prizes, 300), status: 'planned', by: c.by, remind: d.remind === undefined ? undefined : d.remind === '1' ? '1' : '0' }); return { id: id };
   });
+  /* FR-811: הגרלה שכבר נערכה, בלי האפליקציה. אותה פעולה גם על תאריך שכבר רשום */
+  act('grand.held', ADM, function (db, d, c) {
+    var day = date(d.date), g = db.grands.filter(function (x) { return x.date === day && x.status !== 'canceled'; })[0]; if (day > c.day) fail('התאריך עוד לא הגיע'); if (g && g.opened) fail('ההגרלה הזאת נערכה באפליקציה');
+    put(db, c, 'grands', { id: g ? g.id : 'g_held_' + day, date: day, prizes: g ? undefined : '', status: 'done', opened: g ? undefined : '', closed: c.ts, by: c.by, before: '1' });
+  });
   act('grand.open', ADM, function (db, d, c) {
     var g = need(db, 'grands', d.id), l; if (g.status === 'open') return {}; if (g.status !== 'planned') fail('ההגרלה הזאת כבר הסתיימה או בוטלה');
     if (db.grands.some(function (x) { return x.status === 'open'; })) fail('יש הגרלה גדולה אחרת שעוד פתוחה');
@@ -1137,7 +1144,7 @@ var Core = (function () {
       v.db = empty(); v.db.settings = db.settings.filter(function (s) { return KEYS.concat(SECRETS, 'key_helper').indexOf(s.key) < 0; });
       v.db.children = db.children.filter(function (k) { return k.status !== 'erased' && k.status !== 'merged'; }).map(function (k) { var r = pick(k, TABLES.children); r.linked = !!k.family_id; r.family_id = r.grade = r.grade_on = r.sex = ''; return r; });
       ['cards', 'books', 'sessions', 'attendance', 'draws', 'pizzas'].forEach(function (t2) { v.db[t2] = db[t2]; }); v.db.cards = db.cards.map(function (x) { return pick(x, ['id', 'child_id', 'status', 'issued', 'replaced_by']); });
-      v.db.grands = db.grands.map(function (g, i) { return { id: String(i), date: g.date, prizes: '', status: g.status, opened: g.opened, closed: '', by: '', opened_on: g.opened_on }; }); /* רק מתי, כדי שלא יוצע לו להגריל */
+      v.db.grands = db.grands.map(function (g, i) { return { id: String(i), date: g.date, prizes: '', status: g.status, opened: g.opened, closed: '', by: '', opened_on: g.opened_on, before: g.before }; }); /* רק מתי, כדי שלא יוצע לו להגריל */
       return v;
     }
     st = stats(db);
