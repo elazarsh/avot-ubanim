@@ -116,7 +116,7 @@ function render(force) {
   if (App.scrollTop) { App.scrollTop = false; scrollTo(0, 0); } else scrollTo(0, y);
   /* מי שמקליד בחלון לא מאבד את המקלדת ברענון מהרקע. החלון מתעדכן כשיוצאים מהשדה */ const typing = !force && a?.matches('input:not([type=checkbox]):not([type=radio]), textarea, select') && a;
   App.sheets.forEach(s => { if (typing && s.el?.contains(typing)) { App.dirty = true; return; } if (s.live && s.el) sheetDraw(s, !force); });
-  Scan.paint(); Raffle.paint(); Awake.set(); $('#demo') && demoBar(); Nav.soon();
+  Give.paint(); Scan.paint(); Raffle.paint(); Awake.set(); $('#demo') && demoBar(); Nav.soon();
 }
 /* FR-014: אצל הצוות המסך לא נכבה כל עוד יש ערב פתוח מהיום. הטלפון משחרר לבד כשעוברים לאפליקציה אחרת, ולכן מבקשים שוב כשחוזרים. אחרי סירוב, למשל בחיסכון בסוללה, מחכים ולא מנסים בלולאה */
 const Awake = {
@@ -148,14 +148,14 @@ const noKey = () => `<div class="band"><div class="top"><span>${envTag()}</span>
 FORM.paste = o => { const m = /k=([\w-]{12,})/.exec(o.u) || /(?:^|[^0-9a-f])([0-9a-f]{32})(?![0-9a-f])/i.exec(o.u); if (!m) return toast('זה לא קישור ניהול', { err: 1 }); LS.set('key', m[1].toLowerCase()); location.hash = '#k=' + m[1].toLowerCase(); boot(); };
 
 /* גיליונות תחתונים */
-const sheetInner = s => `<header><h2>${esc(typeof s.title === 'function' ? s.title() : s.title)}</h2><button class="x" data-a="closeSheet" aria-label="סגירה">${ic('x')}</button></header>${s.html()}`;
+const sheetInner = s => `<header><h2>${esc(typeof s.title === 'function' ? s.title() : s.title)}</h2>${s.give && Give.may() ? `<button class="x givex" data-a="fGive" aria-label="תרומה ל${esc(S('program'))}">${ic('heart')}</button>` : ''}<button class="x" data-a="closeSheet" aria-label="סגירה">${ic('x')}</button></header>${s.html()}`;
 /* רענון ברקע לא מצייר מחדש חלון שלא השתנה בו כלום: אחרת לחיצה שנופלת באותו רגע הולכת לאיבוד, ומה שנפתח בו נסגר */
 const sheetDraw = (s, quiet) => { const h = sheetInner(s), p = s.el.firstElementChild; if (quiet && h === s.drawn) return; s.drawn = h; const t = p.scrollTop; p.innerHTML = h; p.scrollTop = t; };
-function openSheet(s) { const o = document.createElement('div'); o.className = 'ov'; o.innerHTML = `<div class="sheet ${s.tall ? 'tall' : ''} ${s.cls || ''}" role="dialog" aria-modal="true" tabindex="-1"></div>`; s.el = o; s.back = document.activeElement; App.sheets.push(s); sheetDraw(s); document.body.append(o); o.addEventListener('pointerdown', e => { if (e.target === o) closeSheet(); }); o.firstElementChild.focus({ preventScroll: true }); Nav.soon(); return s; }
+function openSheet(s) { const o = document.createElement('div'); o.className = 'ov'; o.innerHTML = `<div class="sheet ${s.tall ? 'tall' : ''} ${s.cls || ''}" role="dialog" aria-modal="true" tabindex="-1"></div>`; s.el = o; s.back = document.activeElement; App.sheets.push(s); sheetDraw(s); document.body.append(o); o.addEventListener('pointerdown', e => { if (e.target === o) closeSheet(); }); o.firstElementChild.focus({ preventScroll: true }); Give.paint(); Nav.soon(); return s; }
 /* מקלדת פתוחה מקצרת את האזור הנראה, לא את הדף. החלוניות יושבות רק באזור הנראה, והתוצאות של חיפוש לא מוסתרות */
 { const vv = window.visualViewport, fit = () => { const r = document.documentElement.style; r.setProperty('--vh', Math.round(vv.height * vv.scale) + 'px'); r.setProperty('--vt', Math.round(vv.offsetTop) + 'px'); }; if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit(); } }
 document.addEventListener('focusin', e => { if (e.target.dataset?.sel) e.target.fresh = 1; /* נגיעה ראשונה בשדה מסמנת את מה שכתוב בו, וההקלדה מחליפה */ const s = e.target.closest?.('.main .search, .band .search'); if (s) setTimeout(() => s.isConnected && s.scrollIntoView({ block: 'start', behavior: 'smooth' }), 260); });
-function closeSheet(all) { do { const s = App.sheets.pop(); if (!s) break; s.el.remove(); s.bye?.(); s.back?.isConnected && s.back.focus({ preventScroll: true }); } while (all === true); Nav.soon(); }
+function closeSheet(all) { do { const s = App.sheets.pop(); if (!s) break; s.el.remove(); s.bye?.(); s.back?.isConnected && s.back.focus({ preventScroll: true }); } while (all === true); Give.paint(); Nav.soon(); }
 function ask(title, text, yes, fn, danger) { openSheet({ title, html: () => `<p>${esc(text)}</p><div class="two"><button class="btn" data-a="closeSheet">חזרה</button><button class="btn ${danger ? 'r' : 'p'}" data-a="yes">${esc(yes)}</button></div>`, yes: fn }); }
 ACT.yes = () => { const s = App.sheets.at(-1); closeSheet(); s.yes(); };
 ACT.closeSheet = () => closeSheet();
