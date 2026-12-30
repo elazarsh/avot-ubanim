@@ -67,7 +67,8 @@ const hbars = (a, fmt = v => v) => { const m = Math.max(1, ...a.map(x => x.v)); 
 function toast(msg, opt = {}) {
   const t = $('#toast'), d = document.createElement('div'); if (opt.err) d.className = 'e'; d.setAttribute('role', 'status'); d.append(msg);
   if (opt.undo) { const b = document.createElement('button'); b.textContent = 'ביטול'; b.onclick = () => { d.remove(); opt.undo(); }; d.append(b); }
-  while (t.children.length > 1) t.firstChild.remove(); t.append(d); setTimeout(() => d.remove(), opt.err ? 5500 : opt.undo ? 5000 : 2600);
+  if (opt.go) { const b = document.createElement('button'); b.textContent = opt.go[0]; b.onclick = () => { d.remove(); opt.go[1](); }; d.append(b); }
+  while (t.children.length > 1) t.firstChild.remove(); t.append(d); setTimeout(() => d.remove(), opt.err ? 5500 : opt.go ? 9000 : opt.undo ? 5000 : 2600);
 }
 /* צלילים */
 let actx; const tone = (f, len = .09, at = 0, type = 'square', vol = .12) => { try { actx = actx || new (window.AudioContext || webkitAudioContext)(); actx.resume(); const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + at; o.type = type; o.frequency.value = f; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + len); o.connect(g).connect(actx.destination); o.start(t); o.stop(t + len); } catch { } };
