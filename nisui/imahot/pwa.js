@@ -5,7 +5,7 @@ const Pwa = {
   installed: () => matchMedia('(display-mode:standalone)').matches || navigator.standalone === true,
   can() { return !HOSTED && !this.installed() && (DEMO || this.ios || !!this.ev); },
   push: () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !!S('push_pub'),
-  steps: () => `<ol class="steps"><li>לוחצים על כפתור השיתוף בתחתית ספארי</li><li>בוחרים ״הוספה למסך הבית״</li><li>פותחים את האפליקציה מהאייקון החדש</li></ol><p class="sm mut">אם היא מבקשת להתחבר שוב, כותבים את מספר הכרטיס, הקוד והטלפון.</p>`,
+  steps: () => `<ol class="steps"><li>לוחצים על כפתור השיתוף בתחתית ספארי</li><li>בוחרים ״הוספה למסך הבית״</li><li>פותחים את האפליקציה מהאייקון החדש</li></ol><p class="sm mut">אם היא מבקשת להתחבר שוב, מבקשים ממי שכבר מחובר: ״להורים״, ואז ״חיבור עוד טלפון״.</p>`,
   /* ל-service worker אין גישה ל-localStorage, ולכן המפתח נשמר גם כאן, במכשיר בלבד */
   keep(key) { try { const o = indexedDB.open(ED.id, 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onsuccess = () => { const t = o.result.transaction('kv', 'readwrite').objectStore('kv'); t.put(key, 'key'); t.put(CONFIG.api, 'api'); }; } catch { } }
 };
@@ -13,7 +13,7 @@ const Pwa = {
 Object.assign(Pwa, {
   quiet: TRIAL ? 4000 : 15000, tap: Date.now(), fresh: false, looked: Date.now(),
   swap() {
-    if (!this.fresh || App.sheets.length || Scan.on || StubCam.on || CardCam.on || Raffle.on || Print.on || App.out.length || App.claim || busy || Object.keys(App.mk || {}).length || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
+    if (!this.fresh || App.sheets.length || Scan.on || StubCam.on || CardCam.on || Raffle.on || Print.on || App.out.length || App.claim || App.ui.inv || App.ui.rg || busy || Object.keys(App.mk || {}).length || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
     if (document.hidden || Date.now() - this.tap >= this.quiet) { this.fresh = false; location.reload(); }
   },
   /* אפליקציה מותקנת יכולה להישאר פתוחה ימים. בכל חזרה אליה בודקים אם יש גרסה, לכל היותר פעם בעשר דקות */

@@ -106,7 +106,7 @@ ACT.refresh = async () => {
   toast(l.length ? 'התקבלו: ' + l.join(', ') : openSession() ? `הכול מעודכן. הגיעו הערב ${b.here.size}` : `הכול מעודכן. ${plural(active().length, 'בת אחת', 'בנות')} במאגר`);
 };
 /* הורה שהתחיל למלא את טופס החיבור: רענון מהרקע לא מוחק לו את מה שהקליד, ולא מחליף את הכפתור מתחת לאצבע */
-const filling = () => [...document.querySelectorAll('#app form:is([data-f=cfind],[data-f=clogin],[data-f=claim],[data-f=crec]) :is(input,textarea):not([type=hidden])')].some(x => x.type === 'checkbox' || x.type === 'radio' ? x.checked !== x.defaultChecked : x.value !== x.defaultValue);
+const filling = () => [...document.querySelectorAll('#app form:is([data-f=cfind],[data-f=claim],[data-f=inv],[data-f=regN],[data-f=regP]) :is(input,textarea):not([type=hidden])')].some(x => x.type === 'checkbox' || x.type === 'radio' ? x.checked !== x.defaultChecked : x.value !== x.defaultValue);
 function render(force) {
   const app = $('#app'), a = document.activeElement; if (!force && !App.dead && filling()) { App.dirty = true; return; }
   if (!force && a && app.contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) { App.dirty = true; liveList(); return; }
@@ -115,7 +115,7 @@ function render(force) {
   app.innerHTML = App.dead ? deadView() : !App.view ? loadView() : App.role === 'admin' || App.role === 'helper' ? VIEWS.shell() : VIEWS[App.role]();
   if (App.scrollTop) { App.scrollTop = false; scrollTo(0, 0); } else scrollTo(0, y);
   /* מי שמקליד בחלון לא מאבד את המקלדת ברענון מהרקע. החלון מתעדכן כשיוצאים מהשדה */ const typing = !force && a?.matches('input:not([type=checkbox]):not([type=radio]), textarea, select') && a;
-  App.sheets.forEach(s => { if (typing && s.el?.contains(typing)) { App.dirty = true; return; } if (s.live && s.el) { const p = s.el.firstElementChild, t = p.scrollTop; p.innerHTML = sheetInner(s); p.scrollTop = t; } });
+  App.sheets.forEach(s => { if (typing && s.el?.contains(typing)) { App.dirty = true; return; } if (s.live && s.el) sheetDraw(s, !force); });
   Scan.paint(); Raffle.paint(); Awake.set(); $('#demo') && demoBar(); Nav.soon();
 }
 /* FR-014: אצל הצוות המסך לא נכבה כל עוד יש ערב פתוח מהיום. הטלפון משחרר לבד כשעוברים לאפליקציה אחרת, ולכן מבקשים שוב כשחוזרים. אחרי סירוב, למשל בחיסכון בסוללה, מחכים ולא מנסים בלולאה */
@@ -141,13 +141,15 @@ const loadView = () => App.early ? `<div class="band"><h1>עוד לא הגיע �
 const backBtn = () => LS.get('key0') ? `<button class="btn p" data-a="back0">${ic('back')}חזרה לניהול</button>` : '';
 /* 022: טלפון של הורה שנותק. חוזרים מכאן ישר למסך החיבור */
 ACT.rejoin = () => { LS.del('key'); location.hash = ''; boot(); };
-const deadView = () => AP === 'horim' && !HOSTED ? `<div class="band">${swBar()}<h1>הטלפון הזה לא מחובר</h1></div><div class="main"><p>החתימות שמורות, וצריך רק לחבר את הטלפון שוב: עם הזמנה מטלפון אחר במשפחה, או אחרי המפגש הבא, עם הכרטיס והקוד שבהודעה.</p><button class="btn p big" data-a="rejoin">חיבור הטלפון</button>${backBtn()}</div>` : `<div class="band">${swBar()}<h1>${esc(HOSTED ? 'אין גישה' : App.deadT || 'הקישור לא פעיל')}</h1></div><div class="main"><p>${esc(App.dead)}</p>${backBtn()}</div>`;
+const deadView = () => AP === 'horim' && !HOSTED ? `<div class="band">${swBar()}<h1>הטלפון הזה לא מחובר</h1></div><div class="main"><p>החתימות שמורות, וצריך רק לחבר את הטלפון שוב. מבקשים הזמנה מטלפון אחר במשפחה, או מהאחראית.</p><button class="btn p big" data-a="rejoin">חיבור הטלפון</button>${backBtn()}</div>` : `<div class="band">${swBar()}<h1>${esc(HOSTED ? 'אין גישה' : App.deadT || 'הקישור לא פעיל')}</h1></div><div class="main"><p>${esc(App.dead)}</p>${backBtn()}</div>`;
 const noKey = () => `<div class="band"><div class="top"><span>${envTag()}</span></div><h1>ניהול אמהות ובנות</h1></div><div class="main"><p>פותחים את קישור הניהול, או מדביקים אותו כאן פעם אחת.</p><form class="col" data-f="paste"><input name="u" id="pasteU" class="ltr" required aria-label="קישור ניהול" autocomplete="off"><button class="btn p big" type="submit">כניסה</button></form></div>`;
 FORM.paste = o => { const m = /k=([\w-]{12,})/.exec(o.u) || /(?:^|[^0-9a-f])([0-9a-f]{32})(?![0-9a-f])/i.exec(o.u); if (!m) return toast('זה לא קישור ניהול', { err: 1 }); LS.set('key', m[1].toLowerCase()); location.hash = '#k=' + m[1].toLowerCase(); boot(); };
 
 /* גיליונות תחתונים */
 const sheetInner = s => `<header><h2>${esc(typeof s.title === 'function' ? s.title() : s.title)}</h2><button class="x" data-a="closeSheet" aria-label="סגירה">${ic('x')}</button></header>${s.html()}`;
-function openSheet(s) { const o = document.createElement('div'); o.className = 'ov'; o.innerHTML = `<div class="sheet ${s.tall ? 'tall' : ''} ${s.cls || ''}" role="dialog" aria-modal="true" tabindex="-1"></div>`; s.el = o; s.back = document.activeElement; App.sheets.push(s); o.firstElementChild.innerHTML = sheetInner(s); document.body.append(o); o.addEventListener('pointerdown', e => { if (e.target === o) closeSheet(); }); o.firstElementChild.focus({ preventScroll: true }); Nav.soon(); return s; }
+/* רענון ברקע לא מצייר מחדש חלון שלא השתנה בו כלום: אחרת לחיצה שנופלת באותו רגע הולכת לאיבוד, ומה שנפתח בו נסגר */
+const sheetDraw = (s, quiet) => { const h = sheetInner(s), p = s.el.firstElementChild; if (quiet && h === s.drawn) return; s.drawn = h; const t = p.scrollTop; p.innerHTML = h; p.scrollTop = t; };
+function openSheet(s) { const o = document.createElement('div'); o.className = 'ov'; o.innerHTML = `<div class="sheet ${s.tall ? 'tall' : ''} ${s.cls || ''}" role="dialog" aria-modal="true" tabindex="-1"></div>`; s.el = o; s.back = document.activeElement; App.sheets.push(s); sheetDraw(s); document.body.append(o); o.addEventListener('pointerdown', e => { if (e.target === o) closeSheet(); }); o.firstElementChild.focus({ preventScroll: true }); Nav.soon(); return s; }
 /* מקלדת פתוחה מקצרת את האזור הנראה, לא את הדף. החלוניות יושבות רק באזור הנראה, והתוצאות של חיפוש לא מוסתרות */
 { const vv = window.visualViewport, fit = () => { const r = document.documentElement.style; r.setProperty('--vh', Math.round(vv.height * vv.scale) + 'px'); r.setProperty('--vt', Math.round(vv.offsetTop) + 'px'); }; if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit(); } }
 document.addEventListener('focusin', e => { if (e.target.dataset?.sel) e.target.fresh = 1; /* נגיעה ראשונה בשדה מסמנת את מה שכתוב בו, וההקלדה מחליפה */ const s = e.target.closest?.('.main .search, .band .search'); if (s) setTimeout(() => s.isConnected && s.scrollIntoView({ block: 'start', behavior: 'smooth' }), 260); });
@@ -161,7 +163,7 @@ ACT.set = d => { App.ui[d.k] = d.v; render(1); }; ACT.moreL = d => { App.ui['n_'
 ACT.copy = d => copy(d.v);
 
 document.addEventListener('click', e => { const el = e.target.closest('[data-a]'); if (!el || el.disabled) return; if (el.tagName !== 'A' || el.getAttribute('href')?.startsWith('#')) e.preventDefault(); ACT[el.dataset.a]?.(el.dataset, el, e); });
-document.addEventListener('submit', async e => { e.preventDefault(); const f = e.target, b = f.querySelector('[type=submit]'), o = {}; new FormData(f).forEach((v, k) => { o[k] = v; }); if (b) b.disabled = true; try { document.activeElement?.blur(); await FORM[f.dataset.f]?.(o, f); } finally { if (b) b.disabled = false; } });
+document.addEventListener('submit', async e => { e.preventDefault(); const f = e.target, b = f.querySelector('[type=submit]'), o = {}; new FormData(f).forEach((v, k) => { o[k] = v; }); if (b) b.disabled = true; try { document.activeElement?.blur(); await FORM[f.dataset.f]?.(o, f, e); } finally { if (b) b.disabled = false; } });
 document.addEventListener('click', e => { if (e.target.fresh) { e.target.fresh = 0; e.target.select?.(); } });
 document.addEventListener('input', e => { const k = e.target.dataset?.i; if (k) INP[k]?.(e.target.value, e.target); });
 document.addEventListener('change', e => { const k = e.target.dataset?.c; if (k) INP[k]?.(e.target.value, e.target); });
@@ -172,7 +174,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (CardCa
 const Nav = {
   ok: !DEMO && !HOSTED && window.top === window, e: '', at: 0, st: [], pend: 0, more: 0, touch: 0, leave: 0, moved: 0, t: 0, url: '',
   layers: () => App.sheets.length + Print.on + StubCam.on + CardCam.on + Scan.on + !!Scan.swap + Raffle.on,
-  here() { const u = App.ui; return { t: App.tab, s: App.sub, k: u.fk || '', c: App.claim ? 'c' + (u.cs || '') : u.reg ? 'r' : '', n: this.layers(), y: Math.round(scrollY) }; },
+  here() { const u = App.ui; return { t: App.tab, s: App.sub, k: u.fk || '', c: u.inv ? 'i' : u.rg ? 'w' + (u.rg.card || '') : App.claim || u.cs ? 'c' + (u.cs || '') : u.reg ? 'r' : '', n: this.layers(), y: Math.round(scrollY) }; },
   same: (a, b) => a.t === b.t && a.s === b.s && a.k === b.k && a.c === b.c && a.n === b.n,
   start() { if (!this.ok) return; try { history.scrollRestoration = 'manual'; } catch { } this.e = uid(); this.at = this.pend = this.more = this.touch = this.leave = 0; this.url = location.href; this.st = [this.here()]; history.replaceState({ nav: this.e, i: 0 }, ''); },
   soon() { if (this.ok && !this.t) this.t = setTimeout(() => { this.t = 0; this.sync(); }); },
@@ -188,7 +190,7 @@ const Nav = {
   peel() { if (CardCam.on) CardCam.close(); else if (App.sheets.length) closeSheet(); else if (Print.on) Print.close(); else if (StubCam.on) StubCam.close(); else if (Scan.swap) ACT.lostX(); else if (Scan.on) Scan.close(); else Raffle.close(); },
   go(p) {
     for (let n = 0; n < 12 && this.layers() > p.n; n++) this.peel(); const c = this.here(); if (c.t === p.t && c.s === p.s && c.k === p.k && c.c === p.c) return;
-    App.tab = p.t; App.sub = p.s; App.ui.fk = p.k; if (p.c[0] === 'c') { if (App.claim) App.ui.cs = p.c.slice(1); } else { App.claim = null; App.ui.cs = ''; App.ui.reg = p.c ? 1 : 0; } render(1); scrollTo(0, p.y || 0);
+    App.tab = p.t; App.sub = p.s; App.ui.fk = p.k; if (p.c !== 'i') App.ui.inv = ''; App.ui.rg = p.c[0] === 'w' ? p.c.length > 1 ? { card: +p.c.slice(1) } : {} : null; if (p.c[0] === 'c') { const s = p.c.slice(1); App.ui.cs = App.claim || s !== 'form' ? s : ''; } else { App.claim = null; App.ui.cs = ''; App.ui.reg = p.c === 'r' ? 1 : 0; } render(1); scrollTo(0, p.y || 0);
   },
   pop(e) {
     const s = e.state; if (s && s.nav === this.e && location.href !== this.url) this.moved = Date.now(); if (this.pend) { this.pend = 0; if (this.more) { this.more = 0; this.sync(); } return; } if (!s || !s.nav) return;
@@ -202,13 +204,14 @@ if (Nav.ok) { addEventListener('popstate', e => Nav.pop(e)); addEventListener('p
 
 /* ---------- הפעלה ---------- */
 function boot() {
-  /* הקישור הקצר שעל הספח, ומי שמקליד רק את הכתובת */ if (!AP && !DEMO && !HOSTED && /^(#c=.*|#join|#j=\w+)?$/.test(location.hash)) return location.replace('horim/' + location.hash);
+  /* הקישור הקצר שעל הספח, ומי שמקליד רק את הכתובת */ if (!AP && !DEMO && !HOSTED && /^(#c=.*|#join|#j=\w+|#p=\d{6})?$/.test(location.hash)) return location.replace('horim/' + location.hash);
   moveHome(); if (App.view) shut(1);
+  /* הדף המודפס: הסיסמה נשמרת בטלפון, ולא נשארת בכתובת. מי שכבר מחובר פשוט נכנס לאפליקציה */ const pg = /^#p=(\d{6})$/.exec(location.hash); if (pg && AP !== 'nihul') { LS.set('pass', pg[1]); history.replaceState(history.state, '', location.pathname); }
   const h = location.hash, inv = /^#j=(\w{24,64})$/.exec(h) /* הזמנה לעוד טלפון, 022 */, m = /[#&]k=([\w-]+)/.exec(h), c = /^#c=(\d{1,4})(?:-\w{6})?([nt])?$/.exec(h); /* n, t: קישור שנשלח עם קוד חדש, לכרטיס שעוד לא חובר או שכבר חובר. FR-718 */ /* גם אם הקוד בתוך הקישור, מכרטיס שהודפס קודם, לא ממלאים אותו. ההורה מקליד. FR-713 */
   if (DEMO) { App.key = Demo.keys[App.demoRole]; }
   else if (HOSTED) App.key = 'hosted-admin';
   else { const was = LS.get('key'); if (m && m[1] === LS.get('key0')) LS.del('key0'); else if (m && was && was !== m[1] && LS.get('view:' + was.slice(0, 10))?.role === 'admin') LS.set('key0', was); App.key = h === '#join' || inv ? 'join' : m ? m[1] : LS.get('key') || (AP === 'nihul' ? TRIAL ? Trial.keys.admin : '' : 'join'); if (m) LS.set('key', m[1]); }
-  if (App.key && App.key === LS.get('key0')) LS.del('key0'); App.by = LS.get('by') || ''; App.dead = App.deadT = App.early = ''; App.lost = 0; App.view = App.db = null; App.mk = null; App.role = ''; App.out = DEMO ? [] : LS.get('out:' + slot()) || []; App.tab = 'home'; App.sub = ''; App.full = true; App.claim = c ? { card: c[1], code: '' } : null; App.ui.cs = c && c[2] === 't' && App.key === 'join' ? 'login' : ''; App.ui.cnew = c && c[2] ? 1 : 0; App.ui.inv = inv ? inv[1] : ''; if (h === '#join') App.ui.reg = 1;
+  if (App.key && App.key === LS.get('key0')) LS.del('key0'); App.by = LS.get('by') || ''; App.dead = App.deadT = App.early = ''; App.lost = 0; App.view = App.db = null; App.mk = null; App.role = ''; App.out = DEMO ? [] : LS.get('out:' + slot()) || []; App.tab = 'home'; App.sub = ''; App.full = true; App.claim = c ? { card: c[1], code: '' } : null; App.ui.cs = ''; App.ui.cnew = c && c[2] ? 1 : 0; App.ui.inv = inv ? inv[1] : ''; if (h === '#join') App.ui.reg = 1;
   Nav.start(); if (!App.key) { $('#app').innerHTML = noKey(); return; }
   const v = !DEMO && LS.get('view:' + slot()); if (v) setView(v);
   render(1); flush(true).then(() => { if (App.role === 'family' && !DEMO && !HOSTED && !TRIAL) Pwa.keep(App.key); if (App.role === 'family') Study.send(); if (c && App.role && !isStaff()) codeFocus(); if (DEMO && App.role === 'public' && !App.claim && Demo.sample) { App.claim = Demo.sample(); render(1); } });

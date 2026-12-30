@@ -23,13 +23,13 @@ var Core = (function () {
     log: ['id', 'ts', 'role', 'by', 'action', 'detail'],
     subs: ['id', 'family_id', 'endpoint', 'topics', 'status', 'ts'],
     messages: ['id', 'ts', 'title', 'body', 'topic', 'audience', 'families', 'status', 'sent', 'by', 'ask'],
-    grands: ['id', 'date', 'prizes', 'status', 'opened', 'closed', 'by', 'opened_on'],
+    grands: ['id', 'date', 'prizes', 'status', 'opened', 'closed', 'by', 'opened_on', 'remind'], /* remind 1: תזכורת להורים יוצאת לבד. FR-2307 */
     grand_entries: ['id', 'grand_id', 'child_id', 'tickets', 'ts'],
     grand_wins: ['id', 'grand_id', 'child_id', 'prize', 'ts', 'by', 'canceled'],
     old_cards: ['id', 'child_id', 'date', 'src', 'ts', 'canceled', 'name', 'no', 'grade'], /* כרטיסיות נייר שהתמלאו לפני המערכת, שורה לכל שובר פיצה. בלי ילד: מחכה לשיוך */
     merges: ['id', 'a', 'b', 'data', 'status', 'ts', 'by'], /* a אוחד לתוך b. ‏data: מה השתנה, כדי שאפשר יהיה לבטל */
     access: ['id', 'name', 'role', 'day', 'draw', 'key', 'created', 'by', 'canceled'], /* קישור כניסה לאדם אחד. ‏admin: מנהל, עד שמבטלים. ‏sign: החתמה בערב אחד, day. ‏draw: גם ההגרלה השבועית. ADR 0010 */
-    phones: ['id', 'family_id', 'name', 'key', 'status', 'created', 'by'] /* הטלפונים של ההורים. ‏key נוצר בטלפון עצמו, ולא נשלח בחזרה לאף אחד. ‏status: ‏active, ‏invite: הזמנה פתוחה, ‏off. ADR 0014 */
+    phones: ['id', 'family_id', 'name', 'key', 'status', 'created', 'by', 'child_id'] /* הטלפונים של ההורים. ‏key נוצר בטלפון עצמו, ולא נשלח בחזרה לאף אחד. ‏status: ‏active, ‏invite: הזמנה פתוחה, ‏used: הזמנה שנוצלה, ‏off. ‏child_id: הזמנה שמנהל הכין לילד. ADR 0016 */
   };
 
   /* מסרים על ערך הלימוד, אחד בשורה: כותרת | משפט | ציטוט (מקור). ניתנים לעריכה בהגדרות */
@@ -43,7 +43,7 @@ var Core = (function () {
   var DEFAULTS = {
     program: 'אבות ובנים', every: '10', reward: 'פיצה', winners: '4', grand_winners: '4', raffle_skip: '0',
     when: '', announcement: '', manager: '', manager_phone: '', pay_link: '', pay_name: 'פייבוקס',
-    donate_text: '', goal: '0', show_goal: '0', grades: 'גן,א,ב,ג,ד,ה,ו,ז,ח', parent_progress: '1', join_open: '0', code_next: '0', auto_card: '1', paper: '0', printed: '0', pre_from: '501', topics: 'תזכורת לפני המפגש,אירועים מיוחדים,פרסים והגרלות', push_pub: '',
+    donate_text: '', goal: '0', show_goal: '0', grades: 'גן,א,ב,ג,ד,ה,ו,ז,ח', parent_progress: '1', join_open: '0', reg_open: '', reg_turn: '', auto_card: '1', paper: '0', printed: '0', pre_from: '501', topics: 'תזכורת לפני המפגש,אירועים מיוחדים,פרסים והגרלות', push_pub: '',
     siyum_text: '', levels: LEVELS, iluy: '', values: VALUES,
     donate_on: '0', card_link: '', card_name: 'אשראי או ביט, דרך העמותה', bank_text: ''
   };
@@ -66,7 +66,8 @@ var Core = (function () {
     topics: APP + 'נושאי ההודעות שהורה יכול לבחור לקבל עליהם התראה, מופרדים בפסיק.',
     paper: APP + 'תקופת המעבר מהכרטיסיות הישנות. 1: קולטים חתימות מהנייר. 0: נספרות רק סריקות.',
     join_open: APP + 'הרשמה מראש של הורים בלי כרטיס. 1: פתוחה. 0: סגורה.',
-    code_next: APP + 'הקוד שההורים מתחברים איתו. 0: עד חצות של הערב. 1: גם ביום שאחרי.',
+    reg_open: 'לא לשנות כאן. עד איזה יום רישום ההורים עם הדף המודפס פתוח. פותחים וסוגרים באפליקציה: ״רישום הורים״ במסך הראשון.',
+    reg_turn: 'לא לשנות. מתחלף כשמכינים דף רישום חדש, ואז הדף הקודם והסיסמה שעליו מפסיקים לעבוד.',
     parent_progress: APP + 'הורים מסמנים מה למדו בבית. 1: כן. 0: לא.',
     auto_card: APP + 'כרטיס חדש מהערימה נרשם לבד בסריקה הראשונה. 1: כן. 0: מופיעה שגיאה.',
     printed: APP + 'המספר האחרון שהודפס. מספר גבוה ממנו לא נרשם בסריקה. 0: בלי בדיקה. מתעדכן לבד בהדפסה.',
@@ -90,7 +91,7 @@ var Core = (function () {
     server_ok: 'לא לשנות. מספר הגרסה שאושרה לשרת.'
   };
   var PUBLIC = ['program', 'every', 'reward', 'when', 'announcement', 'manager', 'manager_phone', 'pay_link', 'pay_name',
-    'donate_text', 'donate_on', 'card_link', 'card_name', 'bank_text', 'grades', 'parent_progress', 'join_open', 'topics', 'push_pub', 'siyum_text', 'levels', 'iluy', 'values'];
+    'donate_text', 'donate_on', 'card_link', 'card_name', 'bank_text', 'grades', 'parent_progress', 'join_open', 'reg_open', 'topics', 'push_pub', 'siyum_text', 'levels', 'iluy', 'values'];
   var KEYS = ['key_admin', 'key_pizza'], SECRETS = ['key_claim', 'push_key']; /* הסודות: קוד הספחים וחתימת ההתראות */
 
   /* ---------- עזר ---------- */
@@ -159,27 +160,23 @@ var Core = (function () {
   /* FR-717: הקוד של הכרטיס עכשיו. turn הוא מזהה האיפוס האחרון, ובלי איפוס הוא ריק והקוד הוא זה שעל הספח. הקוד עצמו לא נשמר בשום מקום */
   function cardCode(db, card) { var s = setting(db, 'key_claim'), x = get(db, 'cards', int(card)); return s ? claimCode(s + (x && x.turn ? ':' + x.turn : ''), card) : ''; }
   function codeOk(db, card, given) { var n = int(card), k = n > 0 && n <= 9999 ? cardCode(db, n) : ''; return !!k && k === String(given || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
-  /* 022, FR-2201: קוד הערב. שש ספרות לכל מי שהיה בערב, אחרות בכל ערב, מפתיחת הערב ועד חצות. לא נשמר בשום מקום */
-  /* הקוד עובד עד חצות של הערב. מנהל יכול להאריך עד סוף היום שאחריו, כי יש מי שפותח את ההודעה רק למחרת */
-  function eveOf(db, day) { var y = setting(db, 'code_next') === '1' ? dayPlus(day, -1) : day; return db.sessions.filter(function (s) { return (s.date === day || s.date === y) && s.status !== 'canceled'; }).sort(function (a, b) { return a.date !== b.date ? (a.date < b.date ? 1 : -1) : a.opened < b.opened ? 1 : -1; })[0]; }
-  function eveCode(db, day) {
-    var k = setting(db, 'key_claim'), s = k && eveOf(db, day), h; if (!s) return '';
-    h = sha256((k + ':eve:' + s.id).split('').map(function (x) { return x.charCodeAt(0) & 255; })); return String(1e6 + ((h[0] * 16777216 + (h[1] << 16) + (h[2] << 8) + h[3]) % 1e6)).slice(1);
+  var NOPE = 'הפרטים לא תואמים. בודקים את המספר ואת הקוד'; /* אותה תשובה תמיד, כדי לא לגלות אם הכרטיס קיים, אם הוא מחובר או מה לא נכון */
+  /* 023: דף אחד שמודפס ומונח במפגש. הברקוד שעליו פותח את האפליקציה, והסיסמה שבו אחידה לכולם. עובד רק כשהמנהל פתח את הרישום. ADR 0017 */
+  function regOpen(db, day) { return !!setting(db, 'key_claim') && setting(db, 'reg_open') >= day; }
+  function regCode(db) { var k = setting(db, 'key_claim'), h = k ? sha256((k + ':reg:' + setting(db, 'reg_turn')).split('').map(function (x) { return x.charCodeAt(0) & 255; })) : 0; return h ? String(1e6 + ((h[0] * 16777216 + (h[1] << 16) + (h[2] << 8) + h[3]) % 1e6)).slice(1) : ''; }
+  /* למה כרטיס לא נפתח ברישום. מי שיש לו סיסמה נכונה מקבל תשובה מדויקת, כדי שיידע מה לעשות */
+  var REG = { closed: 'הרישום סגור עכשיו. מבקשים מהאחראי הזמנה', pass: 'הסיסמה לא נכונה. סורקים שוב את הדף', free: 'הכרטיס הזה עוד לא נסרק במפגש. קודם סורקים אותו אצל האחראי, ואז ממשיכים כאן', old: 'הכרטיס הזה כבר לא בשימוש. סורקים את הכרטיס החדש של הילד', linked: 'הילד כבר מחובר לטלפון אחר. מבקשים הזמנה מהטלפון הזה: ״להורים״, ואז ״חיבור עוד טלפון״. או מהאחראי', other: 'שם המשפחה שונה. לילד ממשפחה אחרת מבקשים מהאחראי ״חיבור הורה״' };
+  function regCard(db, d, day) {
+    if (!regOpen(db, day)) return { why: 'closed' }; if (String(d.pass || '').replace(/\D/g, '') !== regCode(db)) return { why: 'pass' };
+    var n = int(d.card), r = childByCard(db, n); if (n < 1 || r.state === 'free') return { why: 'free' }; if (r.state !== 'ok' || !r.child || r.child.status !== 'active') return { why: 'old' };
+    return linkedTo(db, r.child) ? { why: 'linked', k: r.child } : { k: r.child };
   }
-  /* השם שהוקלד מול השם שעל הכרטיס. בלי לדקדק בכתיב מלא, ובשם ארוך גם עם אות אחת שגויה */
-  function nameFits(k, given) {
-    var N = function (v) { return words(v).join('').replace(/[וי]/g, ''); }, g = N(given), f = N(k.first); if (!words(given).length) return false; if (!f || !g) return words(given).join('') === words(k.first).join('');
-    return g === f || g === f + N(k.last) || g === N(words(k.first)[0]) || (Math.min(g.length, f.length) >= 3 && Math.max(g.length, f.length) >= 4 && far(g, f) <= 1);
-  }
-  /* FR-2202: מה פותח כרטיס להורה. קוד אישי, מספח או מאיפוס. או קוד הערב, ורק לילד שסומן הערב ושהשם שלו הוקלד נכון */
-  function opens(db, q, day) {
-    if (codeOk(db, q.card, q.code)) return 'own';
-    var e = eveCode(db, day), r = childByCard(db, int(q.card)), a; if (!e || String(q.code || '').replace(/\D/g, '') !== e || r.state !== 'ok' || !r.child) return '';
-    a = get(db, 'attendance', eveOf(db, day).id + '|' + r.child.id); return a && live(a) && (!r.child.first || nameFits(r.child, q.name)) ? 'eve' : '';
-  }
-  var NOPE = 'הפרטים לא תואמים. בודקים את המספר, את השם ואת הקוד'; /* אותה תשובה תמיד, כדי לא לגלות אם הכרטיס קיים, אם הוא מחובר או מה לא נכון */
-  function peek(db, q, day) {
-    if (!opens(db, q, day)) return { ok: false };
+  /* שם המשפחה לא נשלח, כדי שמי שמחזיק את הדף לא יאסוף רשימה של שמות מלאים */
+  function peekReg(db, q, day) { var r = regCard(db, q, day), k = r.k, o; if (r.why) return { ok: false, why: r.why, text: REG[r.why] }; o = { ok: true, card: k.card, first: k.first, named: !!(k.first && k.last), stamps: stats(db).by.get(k.id).total }; if (girl(k)) o.girl = true; return o; }
+  function peek(db, q, now, day) {
+    if (q.pass !== undefined) return peekReg(db, q, day);
+    if (q.invite) return peekInvite(db, q.invite, now);
+    if (!codeOk(db, q.card, q.code)) return { ok: false };
     var r = childByCard(db, int(q.card)); if (r.state === 'free') return { ok: true, stamps: 0 };
     if (r.state !== 'ok' || !r.child || r.child.family_id || ['active', 'inactive'].indexOf(r.child.status) < 0) return { ok: false };
     /* השם נמסר רק למי שיש לו את הקוד הסודי מהספח, כדי שההורה לא יקליד אותו שוב */
@@ -416,11 +413,34 @@ var Core = (function () {
   }
   function nextGrand(db, day) { return db.grands.filter(function (g) { return g.status === 'open' || (g.status === 'planned' && g.date >= day); }).sort(function (a, b) { return a.date < b.date ? -1 : 1; })[0]; }
 
+  /* 023, FR-2307: תזכורות להגרלה הגדולה, שבועיים, שבוע ויום לפניה. לא בשבת ולא ביום טוב: מקדימים ליום שלפני, ובערב שבת ובערב חג שולחים בבוקר */
+  function rest(day) {
+    var t = new Date(day + 'T12:00:00Z'), m = {}; if (t.getUTCDay() === 6) return true;
+    try { new Intl.DateTimeFormat('en-u-ca-hebrew', { day: 'numeric', month: 'long', timeZone: 'UTC' }).formatToParts(t).forEach(function (p) { m[p.type] = p.value; }); } catch (e) { return false; }
+    return ({ Tishri: [1, 2, 10, 15, 22], Nisan: [15, 21], Sivan: [6] }[m.month] || []).indexOf(int(m.day)) >= 0;
+  }
+  function reminders(db) {
+    var out = []; db.grands.forEach(function (g) {
+      if (g.status !== 'planned' || g.remind !== '1') return;
+      [14, 7, 1].forEach(function (n) {
+        var at = dayPlus(g.date, -n), left, w; while (rest(at)) at = dayPlus(at, -1); left = Math.round((Date.parse(g.date) - Date.parse(at)) / 864e5); w = { 1: 'מחר', 2: 'מחרתיים', 7: 'בעוד שבוע', 14: 'בעוד שבועיים' }[left] || 'בעוד ' + left + ' ימים';
+        out.push({ id: 'm_r_' + g.id + '_' + n, date: at, hour: rest(dayPlus(at, 1)) ? 10 : 18, title: 'ההגרלה הגדולה ' + w + '!', body: 'מגרילים ב-' + int(g.date.slice(8)) + '.' + int(g.date.slice(5, 7)) + '. מי שמשלים כרטיסייה עד אז מקבל עוד כרטיס להגרלה.' });
+      });
+    }); return out.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+  }
+  /* מכניס לתור את מה שהגיע הזמן שלו, ומחזיר באיזו שעה היום צריך לבדוק שוב */
+  function remindNow(db, c, day, hour) {
+    var r = { sent: 0, later: 0 }, t = topicsOf(db); reminders(db).forEach(function (x) {
+      if (x.date !== day || get(db, 'messages', x.id)) return; if (hour < x.hour) { r.later = x.hour; return; }
+      put(db, c, 'messages', { id: x.id, ts: c.now, title: x.title, body: x.body, topic: t[Math.min(2, t.length - 1)], audience: 'all', families: '', status: 'queued', sent: '', by: 'תזכורת אוטומטית', ask: '' }); r.sent++;
+    }); return r;
+  }
+
   /* ---------- פעולות ---------- */
   var A = {};
   function act(name, roles, run) { A[name] = { roles: roles, run: run }; }
   /* helper: מי שקיבל קישור להחתמה בערב אחד. מותר לו רק מה שכאן, ורק בערב שלו. ADR 0010 */
-  var ADM = ['admin'], STAFF = ['admin', 'helper'], SIGN = ['card.scan', 'att.mark', 'att.unmark', 'child.add', 'child.old', 'child.card', 'card.back'], DRAW = ['draw.win', 'draw.void'];
+  var ADM = ['admin'], STAFF = ['admin', 'helper'], SIGN = ['card.scan', 'att.mark', 'att.unmark', 'child.add', 'child.old', 'child.card', 'card.back', 'child.invite'], DRAW = ['draw.win', 'draw.void'];
   function onlyTonight(db, a, ctx) {
     var p = ctx.pass, d = a.data || {}, id = a.type === 'draw.void' ? (get(db, 'draws', d.id) || {}).session_id : d.session_id, s = id && get(db, 'sessions', id);
     if (!p || p.role !== 'sign' || (SIGN.indexOf(a.type) < 0 && !(p.draw === '1' && DRAW.indexOf(a.type) >= 0))) fail('אין הרשאה לפעולה הזאת');
@@ -545,9 +565,9 @@ var Core = (function () {
   act('card.claim', ['public', 'family'], function (db, d, c) {
     var n = int(d.card), p, r, k, fam, dev = d.dev === undefined ? '' : /^[\w-]{32,64}$/.test(d.dev) ? String(d.dev) : fail(NOPE), mine = dev && phoneBy(db, dev);
     /* התשובה אבדה בדרך, והטלפון שלח שוב */ if (mine) { r = childByCard(db, n); if (c.role === 'public' && r.child && r.child.family_id === mine.family_id) return { child_id: r.child.id }; fail(NOPE); }
-    p = peek(db, d, c.today); if (!p.ok) fail(NOPE);
+    p = peek(db, { card: d.card, code: d.code }); if (!p.ok) fail(NOPE);
     var first = clean(d.first, 40), keep = d.child_id && c.role === 'family' ? need(db, 'children', d.child_id) : null;
-    if (keep && keep.family_id !== c.familyId) fail('אין הרשאה'); if (keep && p.first && opens(db, d, c.today) === 'eve') fail(NOPE); /* קוד הערב לא מעביר חתימות של ילד אחד לאחר */
+    if (keep && keep.family_id !== c.familyId) fail('אין הרשאה');
     if (!keep && !first) fail('חסר שם פרטי');
     if (c.role === 'family') fam = need(db, 'families', c.familyId);
     else {
@@ -569,7 +589,25 @@ var Core = (function () {
   });
 
   /* ---------- הטלפונים של המשפחה. ADR 0014 ---------- */
-  var INVITE_MS = 864e5;
+  /* הזמנה עובדת פעם אחת. ממשפחה: יום אחד. ממי שסורק בערב או ממנהל: שבוע, כי שולחים אותה גם בווטסאפ */
+  var INVITE_MS = 864e5, GONE = 'ההזמנה כבר נוצלה או פגה. מבקשים הזמנה חדשה';
+  function openInvite(db, key, now) { var i = /^[\w-]{24,64}$/.test(key || '') && db.phones.filter(function (p) { return p.key === key && p.status === 'invite'; })[0]; return i && new Date(now) - new Date(i.created) <= INVITE_MS * (i.child_id ? 7 : 1) ? i : null; }
+  function kidsOf(db, fam) { return db.children.filter(function (x) { return x.family_id === fam && x.status !== 'erased' && x.status !== 'merged'; }); }
+  function linkedTo(db, k) { var f = k && k.family_id && get(db, 'families', k.family_id); return f && f.status === 'active' ? f : null; }
+  /* מי שמחזיק הזמנה פתוחה רואה את מי הוא מחבר, ולא יותר */
+  function peekInvite(db, key, now) {
+    var i = openInvite(db, key, now), k = i && i.child_id && get(db, 'children', i.child_id); if (!i || (i.child_id ? !k || k.status !== 'active' : !linkedTo(db, i))) return { ok: false };
+    if (!k) return { ok: true, kids: kidsOf(db, i.family_id).map(function (x) { return x.first; }).filter(Boolean) };
+    var x = stats(db).by.get(k.id), o = { ok: true, card: k.card, first: k.first, last: k.last, stamps: x.total }; if (linkedTo(db, k)) o.linked = true; if (girl(k)) o.girl = true; return o;
+  }
+  /* שני טלפונים של אותה משפחה התחברו בנפרד, כל אחד עם ילד אחר. ההזמנה מאחדת אותם, ואף אחד לא מאבד ילד */
+  function joinFamilies(db, c, from, to) {
+    var on = function (f) { return db.phones.filter(function (p) { return p.family_id === f && p.status === 'active'; }).length; }; if (kidsOf(db, from).length + kidsOf(db, to).length > 12) fail('יש כבר 12 ילדים במשפחה'); if (on(from) + on(to) > 10) fail('יש כבר 10 טלפונים מחוברים. מנתקים אחד קודם');
+    var a = get(db, 'families', from), b = get(db, 'families', to), key = a.token, ph = a.phone1;
+    ['children', 'phones', 'subs', 'requests', 'donations'].forEach(function (t) { db[t].forEach(function (x) { if (x.family_id === from) put(db, c, t, { id: x.id, family_id: to }); }); });
+    put(db, c, 'families', { id: from, status: 'off', token: '', phone1: '', phone2: '', email: '' }); if (!b.phone1 && ph) put(db, c, 'families', { id: to, phone1: ph });
+    /* מי שנכנס עד היום עם הקישור האישי של המשפחה ממשיך להיכנס איתו */ if (key) addPhone(db, c, to, key, '');
+  }
   function phoneBy(db, k) { return db.phones.filter(function (p) { return p.key === k && p.status === 'active'; })[0]; }
   function addPhone(db, c, fam, dev, name) {
     if (db.phones.some(function (p) { return p.key === dev; })) fail(NOPE); if (db.phones.filter(function (p) { return p.family_id === fam && p.status === 'active'; }).length >= 10) fail('יש כבר 10 טלפונים מחוברים. מנתקים אחד קודם');
@@ -581,10 +619,38 @@ var Core = (function () {
     var open = db.phones.filter(function (p) { return p.family_id === c.familyId && p.status === 'invite'; }); while (open.length >= 5) dropPhone(db, c, open.shift());
     var k = c.token('inv'); put(db, c, 'phones', { id: 'i_' + c.id, family_id: c.familyId, name: '', key: k, status: 'invite', created: c.now, by: 'family' }); return { invite: k };
   });
+  /* FR-2211: מי שסורק את הילד מכין הזמנה להורה שלידו. לילד יש הזמנה פתוחה אחת, והחדשה מבטלת את הקודמת. מי שקיבל קישור לערב אחד מזמין רק לילד שנסרק עכשיו ועוד לא מחובר, ולכן אינו יכול להצטרף למשפחה קיימת */
+  act('child.invite', STAFF, function (db, d, c) {
+    var k = need(db, 'children', d.child_id), s = db.sessions.filter(function (x) { return x.status === 'open'; })[0], a = s && get(db, 'attendance', s.id + '|' + k.id); if (k.status !== 'active') fail('הילד לא פעיל');
+    if (c.role === 'helper') { if (!(a && live(a))) fail('קודם סורקים את הילד'); if (linkedTo(db, k)) fail('הילד כבר מחובר להורה. עוד טלפון מוסיפים מהטלפון של ההורה'); }
+    db.phones.forEach(function (p) { if (p.child_id === k.id && p.status === 'invite') dropPhone(db, c, p); });
+    var key = c.token('inv'); put(db, c, 'phones', { id: 'i_' + c.id, family_id: '', name: '', key: key, status: 'invite', created: c.now, by: c.role, child_id: k.id }); return { invite: key };
+  });
+  /* ילד שעוד לא מחובר נכנס למשפחה של הטלפון, או פותח משפחה חדשה */
+  function firstLink(db, c, k, mine, d) {
+    var first = k.first || clean(d.first, 40), last = k.last || clean(d.last, 40); if (!first || !last) fail('חסר שם פרטי או שם משפחה'); if (!mine && !d.consent) fail('צריך לאשר את שמירת הפרטים'); if (mine && kidsOf(db, mine).length >= 12) fail('יש כבר 12 ילדים במשפחה');
+    var to = mine || addFamily(db, c, { name: last, consent: true, own: true }).id; put(db, c, 'children', { id: k.id, family_id: to, first: first, last: last }); return to;
+  }
+  /* FR-2303: רישום עם הדף המודפס. FR-2304: טלפון אחד לא מחבר ילדים ממשפחות שונות. מספיקה מילה אחת משותפת בשם המשפחה */
+  act('card.join', ['public'], function (db, d, c) {
+    var dev = /^[\w-]{32,64}$/.test(d.dev || '') ? String(d.dev) : fail(GONE), was = phoneBy(db, dev), old = !was && db.families.filter(function (f) { return f.status === 'active' && f.token === dev; })[0], mine = was ? was.family_id : old ? old.id : '', r = regCard(db, d, c.today); if (!mine && auth(db, dev, c.today)) fail(GONE);
+    /* התשובה אבדה בדרך, והטלפון שלח שוב */ if (r.why === 'linked' && mine && r.k.family_id === mine) return {}; if (r.why) fail(REG[r.why]);
+    if (mine) { var has = {}, w = words(r.k.last || clean(d.last, 40)); kidsOf(db, mine).forEach(function (x) { words(x.last).forEach(function (y) { has[y] = 1; }); }); if (Object.keys(has).length && !w.some(function (y) { return has[y]; })) fail(REG.other); }
+    var to = firstLink(db, c, r.k, mine, d); if (!mine) addPhone(db, c, to, dev, d.name); return {};
+  });
+  /* FR-2301: פותחים עד סוף יום מסוים, וזה נסגר לבד. fresh: דף חדש, והקודם מפסיק לעבוד */
+  act('reg.set', ADM, function (db, d, c) {
+    if (d.fresh) put(db, c, 'settings', { key: 'reg_turn', value: c.id }); if (d.until === undefined) return {};
+    var u = d.until ? date(d.until) : ''; if (u && (u < c.today || u > dayPlus(c.today, 14))) fail('פותחים את הרישום לכל היותר לשבועיים'); put(db, c, 'settings', { key: 'reg_open', value: u }); return {};
+  });
+  /* מצטרפים עם הזמנה. מטלפון חדש, או מטלפון שכבר מחובר ומוסיף ילד. הטלפון שולח את המפתח שיצר בעצמו */
   act('phone.join', ['public'], function (db, d, c) {
-    var dev = /^[\w-]{32,64}$/.test(d.dev || '') ? String(d.dev) : '', was = dev && phoneBy(db, dev), i = d.invite && db.phones.filter(function (p) { return p.key === d.invite && p.status === 'invite'; })[0], f = i && get(db, 'families', i.family_id);
-    /* התשובה אבדה בדרך, והטלפון שלח שוב */ if (was && !i) return {}; if (!dev || !f || f.status !== 'active' || new Date(c.now) - new Date(i.created) > INVITE_MS) fail('ההזמנה כבר נוצלה, או שעבר יום. מבקשים הזמנה חדשה מהטלפון שכבר מחובר');
-    dropPhone(db, c, i); if (was) { if (was.family_id === f.id) return {}; dropPhone(db, c, was); } addPhone(db, c, f.id, dev, d.name); return {};
+    var dev = /^[\w-]{32,64}$/.test(d.dev || '') ? String(d.dev) : fail(GONE), was = phoneBy(db, dev), old = !was && db.families.filter(function (f) { return f.status === 'active' && f.token === dev; })[0], mine = was ? was.family_id : old ? old.id : '', i = openInvite(db, d.invite, c.now), k, to, who = !mine && auth(db, dev, c.today); if (who) fail(GONE); /* מפתח של מנהל או של הרשאה אינו טלפון של הורה */
+    /* התשובה אבדה בדרך, והטלפון שלח שוב */ if (!i && mine && db.phones.some(function (p) { return p.key === d.invite && p.status === 'used' && p.family_id === mine; })) return {};
+    if (!i) fail(GONE); k = i.child_id && get(db, 'children', i.child_id); if (i.child_id && (!k || k.status !== 'active')) fail(GONE);
+    to = k ? linkedTo(db, k) : linkedTo(db, i); if (!k && !to) fail(GONE); to = to ? to.id : '';
+    if (!to) to = firstLink(db, c, k, mine, d); else if (mine && mine !== to) joinFamilies(db, c, mine, to);
+    if (!mine) addPhone(db, c, to, dev, d.name); put(db, c, 'phones', { id: i.id, status: 'used', family_id: to }); return {};
   });
   /* FR-2205: ניתוק טלפון אחד. הורה מנתק רק במשפחה שלו */
   act('phone.off', ['family', 'admin'], function (db, d, c) { var p = need(db, 'phones', d.id); if (c.role === 'family' && p.family_id !== c.familyId) fail('אין הרשאה'); if (p.status !== 'off') dropPhone(db, c, p); });
@@ -595,12 +661,13 @@ var Core = (function () {
     db.subs.forEach(function (s) { if (s.family_id === f.id && s.status === 'active') put(db, c, 'subs', { id: s.id, status: 'off', endpoint: '' }); });
     db.requests.forEach(function (r) { if (r.family_id === f.id && (r.status === 'open' || r.status === 'mail')) put(db, c, 'requests', { id: r.id, status: 'declined', handled: c.ts, by: c.by }); });
     db.children.forEach(function (x) { if (x.family_id === f.id) { put(db, c, 'children', { id: x.id, family_id: '' }); if (x.status === 'active' || x.status === 'inactive') cards.push(x.card); } });
+    /* ההודעה עם הקוד הקבוע אולי נמצאת בטלפון שאבד. לכן הוא מתחלף */ cards.forEach(function (n) { if (get(db, 'cards', int(n))) put(db, c, 'cards', { id: String(int(n)), turn: c.id }); });
     put(db, c, 'families', { id: f.id, status: 'off', token: '', phone1: '', phone2: '', email: '' }); return { cards: cards };
   });
   /* כניסה ממכשיר נוסף: מספר, קוד מהספח, והטלפון שנרשם. שלושתם ביחד */
   act('card.login', ['public'], function (db, d, c) {
-    var r = codeOk(db, d.card, d.code) && childByCard(db, int(d.card)), f = r && r.state === 'ok' && r.child && r.child.family_id && get(db, 'families', r.child.family_id), p = phone(d.phone);
-    if (!f || f.status !== 'active' || (f.phone1 && f.phone1 !== p)) fail('הפרטים לא תואמים. בודקים את המספר ואת הקוד, ואם רשמתם טלפון, גם אותו');
+    var r = codeOk(db, d.card, d.code) && childByCard(db, int(d.card)), f = r && r.state === 'ok' && r.child && r.child.family_id && get(db, 'families', r.child.family_id), p = phone(d.phone), row = get(db, 'cards', int(d.card));
+    /* קוד שמנהל הכין ושלח בעצמו מספיק לבדו, כדי שההורה יקליד דבר אחד. קוד מספח מודפס, שאפשר למצוא, דורש גם את הטלפון שנרשם. FR-2209 */ if (!f || f.status !== 'active' || (f.phone1 && f.phone1 !== p && !(row && row.turn))) fail('הפרטים לא תואמים. בודקים את המספר ואת הקוד, ואם רשמתם טלפון, גם אותו');
     if (d.dev === undefined) return f.token ? { token: f.token } : fail(NOPE); if (!/^[\w-]{32,64}$/.test(d.dev)) fail(NOPE); var w = phoneBy(db, d.dev); if (w && w.family_id !== f.id) dropPhone(db, c, w); if (!w || w.family_id !== f.id) addPhone(db, c, f.id, String(d.dev), d.phone_name); return {};
   });
   /* איבדו את הטלפון: מי שרשם טלפון ומייל מקבל למייל הזמנה חדשה. בלי מייל לא נפתחת בקשה, כי אף אחד לא מחכה למנהל. FR-2207
@@ -855,7 +922,7 @@ var Core = (function () {
     var id = d.id || 'g_' + c.id, day = date(d.date), ex = d.id && need(db, 'grands', d.id);
     if (ex && ex.status !== 'planned') fail('ההגרלה הזאת כבר נפתחה');
     if (db.grands.some(function (g) { return g.id !== id && g.date === day && g.status !== 'canceled'; })) fail('כבר יש הגרלה גדולה בתאריך הזה');
-    put(db, c, 'grands', { id: id, date: day, prizes: d.prizes === undefined ? undefined : clean(d.prizes, 300), status: 'planned', by: c.by }); return { id: id };
+    put(db, c, 'grands', { id: id, date: day, prizes: d.prizes === undefined ? undefined : clean(d.prizes, 300), status: 'planned', by: c.by, remind: d.remind === undefined ? undefined : d.remind === '1' ? '1' : '0' }); return { id: id };
   });
   act('grand.open', ADM, function (db, d, c) {
     var g = need(db, 'grands', d.id), l; if (g.status === 'open') return {}; if (g.status !== 'planned') fail('ההגרלה הזאת כבר הסתיימה או בוטלה');
@@ -945,7 +1012,7 @@ var Core = (function () {
   });
   act('settings.set', ADM, function (db, d, c) {
     Object.keys(d.values || {}).forEach(function (k) {
-      if (!(k in DEFAULTS)) return;
+      if (!(k in DEFAULTS) || k === 'reg_open' || k === 'reg_turn') return;
       var v = k === 'bank_text' || k === 'donate_text' ? String(d.values[k] || '').split(/\r?\n/).map(function (l) { return clean(l, 200); }).filter(Boolean).slice(0, 12).join('\n') : k === 'values' ? String(d.values[k] || '').split(/\r?\n/).map(function (l) { return clean(l, 300); }).filter(Boolean).slice(0, 20).join('\n') : clean(d.values[k], 400);
       if ((k === 'pay_link' || k === 'card_link') && v && !/^https:\/\/[^\s"'<>]+$/.test(v)) fail('קישור לתרומה חייב להתחיל ב-https');
       if (k === 'every') v = String(Math.max(1, Math.min(100, int(v, 10))));
@@ -1068,7 +1135,7 @@ var Core = (function () {
     }
     if (ctx.role === 'helper') {
       v.db = empty(); v.db.settings = db.settings.filter(function (s) { return KEYS.concat(SECRETS, 'key_helper').indexOf(s.key) < 0; });
-      v.db.children = db.children.filter(function (k) { return k.status !== 'erased' && k.status !== 'merged'; }).map(function (k) { var r = pick(k, TABLES.children); r.family_id = r.grade = r.grade_on = r.sex = ''; return r; });
+      v.db.children = db.children.filter(function (k) { return k.status !== 'erased' && k.status !== 'merged'; }).map(function (k) { var r = pick(k, TABLES.children); r.linked = !!k.family_id; r.family_id = r.grade = r.grade_on = r.sex = ''; return r; });
       ['cards', 'books', 'sessions', 'attendance', 'draws', 'pizzas'].forEach(function (t2) { v.db[t2] = db[t2]; }); v.db.cards = db.cards.map(function (x) { return pick(x, ['id', 'child_id', 'status', 'issued', 'replaced_by']); });
       v.db.grands = db.grands.map(function (g, i) { return { id: String(i), date: g.date, prizes: '', status: g.status, opened: g.opened, closed: '', by: '', opened_on: g.opened_on }; }); /* רק מתי, כדי שלא יוצע לו להגריל */
       return v;
@@ -1134,7 +1201,7 @@ var Core = (function () {
       out.pulse = { session: get(db, 'sessions', req.pulse) || null, kids: db.children.length, attendance: db.attendance.filter(function (a) { return a.session_id === req.pulse; }), draws: db.draws.filter(function (x) { return x.session_id === req.pulse; }) };
     } else out.view = view(db, ctx);
     if (ctx.role === 'admin' || ctx.role === 'helper') out.rev = rev(db);
-    if (req.claim && out.view && (ctx.role === 'public' || ctx.role === 'family')) out.view.claim = peek(db, req.claim, day);
+    if (req.claim && out.view && (ctx.role === 'public' || ctx.role === 'family')) out.view.claim = peek(db, req.claim, env.now, day);
     return out;
   }
 
@@ -1184,6 +1251,6 @@ var Core = (function () {
 
   return { TABLES: TABLES, DEFAULTS: DEFAULTS, ABOUT: ABOUT, KEYS: KEYS, empty: empty, get: get, put: put, setting: setting, run: run, ED: ED, handle: handle, auth: auth, passState: passState, view: view, stats: stats, bookReport: bookReport,
     plan: plan, span: span, spanItems: spanItems, spanLabel: spanLabel, chunk: chunk, pack: pack, unpack: unpack, nextStudy: nextStudy, books: cat, heb: heb,
-    present: present, donors: donors, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, grandOn: grandOn, nextGrand: nextGrand, childByCard: childByCard, family: family, road: road, levels: levels, values: values, shelf: shelf, trend: trend, schoolYear: schoolYear, hebYear: hebYear, nextCard: nextCard, pile: pile, eveCode: eveCode, eveOf: eveOf, dayPlus: dayPlus, nameFits: nameFits, claimCode: claimCode, cardCode: cardCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, splitName: splitName, find: find, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
+    present: present, donors: donors, raffle: raffle, grandPool: grandPool, grandNow: grandNow, grandWins: grandWins, grandOn: grandOn, nextGrand: nextGrand, childByCard: childByCard, regOpen: regOpen, regCode: regCode, dayPlus: dayPlus, reminders: reminders, remindNow: remindNow, family: family, road: road, levels: levels, values: values, shelf: shelf, trend: trend, schoolYear: schoolYear, hebYear: hebYear, nextCard: nextCard, pile: pile,  claimCode: claimCode, cardCode: cardCode, sha256: sha256, audience: audience, inbox: inbox, merge: merge, SECRETS: SECRETS, code: code, decode: decode, readCode: readCode, unprinted: unprinted, funds: funds, bi: bi, kidName: kidName, kidCard: kidCard, sameName: sameName, splitName: splitName, find: find, nearNames: nearNames, gradeOf: gradeOf, SCALE: SCALE, oldCut: oldCut, dups: dups, live: live, int: int, phone: phone, clean: clean };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
