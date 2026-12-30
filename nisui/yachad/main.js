@@ -136,7 +136,9 @@ document.addEventListener('focusout', () => setTimeout(() => { if (App.dirty) re
 const swBar = () => { const o = ED.other; if (!o || AP === 'nihul') return ''; const me = `<b aria-current="page">${ED.name}</b>`, he = `<a href="${esc(ROOT + o.url)}horim/" style="--sis:${o.color}">${o.name}</a>`; return `<div class="sw" role="navigation" aria-label="מעבר בין התוכניות">${o.first ? he + me : me + he}</div>`; };
 /* מי שכבר מחובר בתוכנית השנייה ונכנס לכאן בפעם הראשונה */
 const swNew = () => { try { return ED.other && AP !== 'nihul' && localStorage.getItem((TRIAL ? ED.other.trial : ED.other.id) + ':key') ? `<p class="box soft">אתם כבר מחוברים ל${ED.other.name}. כאן מחברים פעם אחת את הכרטיס של ${ED.name}, ומאז עוברים ביניהן בלחיצה למעלה.</p>` : ''; } catch { return ''; } };
-const loadView = () => App.early ? `<div class="band"><h1>עוד לא הגיע הערב</h1></div><div class="main"><p>הקישור הזה יעבוד ב${hd(App.early)}. שומרים אותו, ופותחים אותו שוב באותו ערב.</p>${backBtn()}</div>` : `<div class="band">${swBar()}<h1>אבות ובנים</h1></div><div class="main"><div class="empty">${App.net === 'off' ? HOSTED ? esc(App.neterr) + '. מנסה שוב מעצמו.' : 'אין קליטה כרגע. מנסה שוב מעצמו.' : 'טוען את הנתונים'}</div></div>`;
+/* FR-2310: בכל המתנה לשרת רואים גלגל, ומה קורה עכשיו */
+const spin = '<i class="wt" aria-hidden="true"></i>', waitBox = (t = 'זה לוקח כמה שניות') => `<div class="waitbox" role="status">${spin}<b>${t}</b></div>`;
+const loadView = () => App.early ? `<div class="band"><h1>עוד לא הגיע הערב</h1></div><div class="main"><p>הקישור הזה יעבוד ב${hd(App.early)}. שומרים אותו, ופותחים אותו שוב באותו ערב.</p>${backBtn()}</div>` : `<div class="band">${swBar()}<h1>אבות ובנים</h1></div><div class="main">${App.net !== 'off' ? waitBox('טוען את הנתונים') : `<div class="empty">${App.net === 'off' ? HOSTED ? esc(App.neterr) + '. מנסה שוב מעצמו.' : 'אין קליטה כרגע. מנסה שוב מעצמו.' : ''}</div>`}</div>`;
 /* המנהל שפתח בטלפון שלו קישור ששלח למישהו אחר חוזר לכניסה שלו */
 const backBtn = () => LS.get('key0') ? `<button class="btn p" data-a="back0">${ic('back')}חזרה לניהול</button>` : '';
 /* 022: טלפון של הורה שנותק. חוזרים מכאן ישר למסך החיבור */

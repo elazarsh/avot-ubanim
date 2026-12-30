@@ -106,10 +106,13 @@ FORM.fPush = async o => {
     if (await Notification.requestPermission() !== 'granted') return toast('ההתראות חסומות. מאשרים אותן בהגדרות הדפדפן', { err: 1 });
     const reg = await navigator.serviceWorker.ready, k = b64u(S('push_pub')); let sub = await reg.pushManager.getSubscription();
     if (sub && String(new Uint8Array(sub.options.applicationServerKey || [])) !== String(k)) { await sub.unsubscribe(); sub = null; }
-    sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k });
+    /* שירות ההתראות של הטלפון נכשל לפעמים בפעם הראשונה, או כשיש רישום ישן. מוחקים, מחכים ומנסים שוב */
+    for (let i = 0; !sub; i++) try { sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k }); } catch (e) { if (i === 2) throw e; try { await (await reg.pushManager.getSubscription())?.unsubscribe(); } catch { } await new Promise(r => setTimeout(r, 700 * (i + 1))); }
     const r = await send('push.on', { endpoint: sub.endpoint, topics }); if (r) { LS.set('push', r.id); closeSheet(true); render(1); toast('ההתראות פועלות'); }
-  } catch { toast('ההפעלה לא הצליחה. מנסים שוב', { err: 1 }); }
+  } catch (e) { LS.set('pusherr', String(e?.name) + ': ' + String(e?.message).slice(0, 120)); pushNo(); }
 };
+/* הדפדפן סירב. אומרים מה עושים, והסיבה המדויקת כתובה בקטן, כדי שאפשר יהיה לטפל לפי צילום מסך */
+const pushNo = () => openSheet({ title: 'התזכורות לא נפתחו', html: () => `<p><b>הטלפון מחובר, ורואים הכול.</b> רק התזכורות לא נפתחו במכשיר הזה.</p><p>בהגדרות הטלפון, ״אפליקציות״, ״Chrome״, ״התראות״: מאשרים, ומנסים שוב. אפשר גם אחר כך, ב״להורים״.</p><button class="btn p" data-a="closeSheet">הבנתי</button><p class="sm mut ltr">${esc(LS.get('pusherr') || '')}</p>` });
 ACT.pushOff = async () => { if (await send('push.off', { id: LS.get('push') })) { LS.del('push'); try { (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.unsubscribe(); } catch { } closeSheet(true); toast('ההתראות כבויות'); } };
 
 /* ---------- חיבור הורה: רישום עם הדף המודפס (ADR 0017), או הזמנה אישית (ADR 0016) ---------- */
@@ -206,11 +209,11 @@ function okView(q, foot = '', back) {
   const mine = famKey(), who = q.card ? q.first || 'כרטיס ' + q.card : andList(q.kids) || 'הילדים', head = q.card ? (q.stamps ? `כבר ${q.stamps === 1 ? 'יש פתק אחד' : `יש ${q.stamps} פתקים`}` : 'הפתקים מחכים לכם') + `. כרטיס ${esc(q.card)}` : 'רואים את הפתקים בטלפון', name = q.card && !(q.named || (q.first && q.last));
   const names = name ? `<div class="two"><label class="f">שם פרטי של הילד<input name="first" id="i_f" required maxlength="40" autocomplete="off" value="${esc(q.first)}"></label><label class="f">שם משפחה<input name="last" id="i_l" required maxlength="40" autocomplete="family-name" value="${esc(q.last || (mine && App.view?.family?.name) || '')}"></label></div>` : '';
   if (mine) return flowTop(`מחברים גם את ${esc(who)}?`, head, `${errBox()}<form class="col" data-f="inv">${names}<button class="btn p big" type="submit">כן, לחבר</button></form>${foot}`, back);
-  return flowTop(name ? 'הכרטיס מחכה לשם' : `הפתקים של ${esc(who)}`, head, `${errBox()}<form class="col" data-f="inv">${names}<h2>של מי הטלפון הזה?</h2><div class="two whose">${WHOSE.map((w, i) => `<button class="btn ${i ? '' : 'p '}big" type="submit" name="who" value="${w}">${w}</button>`).join('')}</div></form>${foot}${q.card && !q.linked ? `<p class="sm mut">בלחיצה אתם ${consent()}</p>` : ''}<button class="btn s" data-a="fKeep">מה בדיוק נשמר?</button>${q.linked || !q.card ? '' : '<p class="sm mut">כבר מחוברים עם ילד אחר? פותחים את האפליקציה שלכם, ושם: ״להורים״, ״חיבור עוד ילד״.</p>'}`, back);
+  return flowTop(name ? 'הכרטיס מחכה לשם' : `הפתקים של ${esc(who)}`, head, `${errBox()}<form class="col" data-f="inv">${names}<h2>של מי הטלפון הזה?</h2><fieldset class="seg whose" aria-label="של מי הטלפון הזה">${WHOSE.map((w, i) => `<label><input type="radio" name="who" value="${w}" data-c="who" ${(App.ui.who || WHOSE[0]) === w ? 'checked' : ''}><span><b>${w}</b></span></label>`).join('')}</fieldset><button class="btn p big" type="submit">${ic('check')}אישור</button></form>${foot}${q.card && !q.linked ? `<p class="sm mut">באישור אתם ${consent()}</p>` : ''}<button class="btn s" data-a="fKeep">מה בדיוק נשמר?</button>${q.linked || !q.card ? '' : '<p class="sm mut">כבר מחוברים עם ילד אחר? פותחים את האפליקציה שלכם, ושם: ״להורים״, ״חיבור עוד ילד״.</p>'}`, back);
 }
 const invView = () => {
   const q = App.ui.invp, home = famKey() ? `<button class="btn" data-a="invX">לדף שלנו</button>` : '';
-  if (!q) { if (App.ui.invw !== App.ui.inv) setTimeout(invPeek); return flowTop('רגע אחד', 'בודקים את ההזמנה', ''); }
+  if (!q) { if (App.ui.invw !== App.ui.inv) setTimeout(invPeek); return flowTop('רגע אחד', 'בודקים את ההזמנה', waitBox()); }
   if (q.off) return flowTop('אין קליטה', 'ההזמנה שמורה. מנסים שוב כשיש קליטה', `<button class="btn p big" data-a="invRe">לנסות שוב</button>`);
   if (!q.ok) return flowTop('ההזמנה כבר לא פעילה', 'כל הזמנה מחברת טלפון אחד, פעם אחת', `<p>מבקשים הזמנה חדשה מהאחראי, או מטלפון אחר במשפחה שכבר מחובר. החתימות שמורות.</p>${home || `<button class="btn" data-a="invX">לדף הכניסה</button>`}`);
   return okView(q, home);
@@ -220,7 +223,7 @@ function regView() {
   const r = App.ui.rg || {}, fam_ = App.role === 'family', back = fam_ ? `<button class="btn g s" data-a="regX">${ic('back')}חזרה</button>` : '';
   if (r.q) return okView(r.q, `<button class="btn" data-a="regNo">זה לא הילד שלי</button>`, back);
   if (r.card && r.off) return flowTop('אין קליטה', `כרטיס ${esc(r.card)}`, `<button class="btn p big" data-a="regRe">לנסות שוב</button>`, back);
-  if (r.card && passOf()) { if (!r.wait) setTimeout(regPeek); return flowTop('רגע אחד', `בודקים את כרטיס ${esc(r.card)}`, '', back); }
+  if (r.card && passOf()) { if (!r.wait) setTimeout(regPeek); return flowTop('רגע אחד', `בודקים את כרטיס ${esc(r.card)}`, waitBox(), back); }
   if (r.card) return flowTop('עכשיו הדף שבמפגש', `כרטיס ${esc(r.card)}. סורקים את הברקוד הגדול שעל הדף`, `${errBox()}<button class="btn y big" data-a="stubCam" data-v="page">${ic('scan')}סריקת הדף</button><p class="orline">או מקלידים את הסיסמה שכתובה עליו</p><form class="col" data-f="regP"><label class="f">סיסמה<input name="pass" id="r_p" inputmode="numeric" autocomplete="off" required maxlength="9" class="code"></label><button class="btn p big" type="submit">המשך</button></form><button class="btn" data-a="regNo">מספר אחר</button>`, back);
   return flowTop(fam_ ? 'חיבור עוד ילד' : 'כמה פתקים כבר אספת?', fam_ ? 'סורקים את הכרטיס שלו' : 'מחברים את הטלפון פעם אחת, ורואים הכול', `${fam_ ? '' : swNew()}${errBox()}<button class="btn y big" data-a="stubCam" data-v="card">${ic('scan')}סריקת הכרטיס של הילד</button><p class="orline">או מקלידים את המספר שעליו</p><form class="col" data-f="regN"><label class="f">מספר הכרטיס<input name="card" id="r_n" inputmode="numeric" autocomplete="off" required maxlength="4" class="code"></label><button class="btn p big" type="submit">המשך</button></form>${fam_ ? '' : `<p class="sm mut">טלפון אחר במשפחה כבר מחובר? לוחצים בו ״להורים״, ואז ״חיבור עוד טלפון״.</p><button class="btn s" data-a="claimStep" data-v="code">יש לי קוד אישי</button>`}`, back);
 }
@@ -235,18 +238,20 @@ FORM.regN = o => { const n = Core.int(o.card); if (n < 1) return toast('מקלי
 FORM.regP = o => { const p = o.pass.replace(/\D/g, ''); if (p.length !== 6) return toast('בסיסמה יש 6 ספרות', { err: 1 }); LS.set('pass', p); regGo({}); };
 ACT.regNo = () => { App.ui.rg = App.role === 'family' ? {} : null; App.ui.cerr = ''; App.scrollTop = true; render(1); }; ACT.regX = () => { App.ui.rg = null; App.ui.cerr = ''; App.scrollTop = true; render(1); }; ACT.regRe = () => regGo({});
 ACT.invRe = () => { App.ui.invp = null; render(1); };
+/* FR-2310: בוחרים, ואז לוחצים אישור. מהלחיצה ועד הסוף רואים שמשהו קורה */
+INP.who = v => { App.ui.who = v; };
 FORM.inv = async (o, f, e) => {
-  const by = e?.submitter, mine = famKey(), dev = mine || devKey(), r0 = App.ui.rg, q = App.ui.inv ? App.ui.invp : r0?.q, B = [...f.querySelectorAll('button')]; B.forEach(b => { b.disabled = true; }); App.ui.cerr = '';
+  const by = e?.submitter || f.querySelector('[type=submit]'), was = by?.innerHTML, mine = famKey(), dev = mine || devKey(), r0 = App.ui.rg, q = App.ui.inv ? App.ui.invp : r0?.q, B = [...f.querySelectorAll('button')]; B.forEach(b => { b.disabled = true; }); if (by) by.innerHTML = spin + 'מחברים את הטלפון'; App.ui.cerr = '';
   try {
-    const r = await post({ key: 'join', actions: [{ id: uid(), type: App.ui.inv ? 'phone.join' : 'card.join', data: { ...(App.ui.inv ? { invite: App.ui.inv } : { card: r0.card, pass: passOf() }), dev, name: by?.value || '', first: o.first || '', last: o.last || '', consent: true }, ts: new Date().toISOString(), day: today() }] });
+    const r = await post({ key: 'join', actions: [{ id: uid(), type: App.ui.inv ? 'phone.join' : 'card.join', data: { ...(App.ui.inv ? { invite: App.ui.inv } : { card: r0.card, pass: passOf() }), dev, name: o.who || '', first: o.first || '', last: o.last || '', consent: true }, ts: new Date().toISOString(), day: today() }] });
     if (r.ok && r.results[0].ok) { fx.win(); setTimeout(() => toast(mine ? 'מחובר' : 'הטלפון מחובר'), 900); return enter(dev); } App.ui.cerr = r.ok ? r.results[0].error : r.message;
-  } catch { toast('אין קליטה. מנסים שוב', { err: 1 }); } B.forEach(b => { b.disabled = false; }); if (App.ui.cerr) { if (q?.card) q.first = q.first || o.first || '', q.last = q.last || o.last || ''; render(1); }
+  } catch { toast('אין קליטה. מנסים שוב', { err: 1 }); } B.forEach(b => { b.disabled = false; }); if (by) by.innerHTML = was; if (App.ui.cerr) { if (q?.card) q.first = q.first || o.first || '', q.last = q.last || o.last || ''; render(1); }
 };
 /* FR-2306: מיד אחרי החיבור, עוד שתי לחיצות: אייקון במסך הבית ותזכורות. נעלם כששתיהן נעשו, או ב״לא עכשיו״. באייפון תזכורות נפתחות רק אחרי ההתקנה */
 const startBox = () => {
   if (DEMO || HOSTED || LS.get('start')) return ''; const put = Pwa.can(), on = App.view.topics?.some(t => t.id === LS.get('push')), ring = Pwa.push() && !on && Notification.permission !== 'denied' && !(Pwa.ios && !Pwa.installed()); if (!put && !ring) return '';
   return `<section class="box col startbox"><div class="row"><h3 class="grow">עוד רגע, וזה מוכן</h3><button class="btn s" data-a="startX">לא עכשיו</button></div>${put ? `<button class="btn p" data-a="install">${ic('down')}לשים במסך הבית</button>` : ''}${ring ? `<button class="btn ${put ? '' : 'p'}" data-a="ringOn">${ic('bell')}לקבל תזכורות לטלפון</button><p class="sm mut">הודעות מהאחראי, ותזכורת לפני ההגרלה הגדולה. אפשר לכבות בכל רגע.</p>` : put && Pwa.ios ? '<p class="sm mut">באייפון, תזכורות מפעילים אחרי שפותחים את האפליקציה ממסך הבית.</p>' : ''}</section>`;
 };
-ACT.startX = () => { LS.set('start', 1); render(1); }; ACT.ringOn = () => FORM.fPush(Object.fromEntries(S('topics').split(',').map(t => t.trim()).filter(Boolean).map(t => [t, '1'])));
+ACT.startX = () => { LS.set('start', 1); render(1); }; ACT.ringOn = async () => { const b = $('[data-a=ringOn]'), was = b?.innerHTML; if (b) { b.disabled = true; b.innerHTML = spin + 'מפעילים תזכורות'; } await FORM.fPush(Object.fromEntries(S('topics').split(',').map(t => t.trim()).filter(Boolean).map(t => [t, '1']))); if (b?.isConnected) { b.disabled = false; b.innerHTML = was; } };
 let jn = 0; ACT.jAdd = () => $('#jk').insertAdjacentHTML('beforeend', jKid(++jn)); ACT.jDel = (d, el) => el.closest('[data-kid]').remove();
 FORM.join = async (o, f) => { const kids = [...f.querySelectorAll('[data-kid]')].map(r => ({ first: $('[name=k_first]', r).value })); if (await send('request.create', { type: 'join', payload: { family: { name: o.name, phone1: o.phone1 }, kids, consent: o.consent === '1' } })) { App.ui.joined = 1; render(1); scrollTo(0, 0); } };
