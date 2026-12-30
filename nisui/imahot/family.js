@@ -106,10 +106,13 @@ FORM.fPush = async o => {
     if (await Notification.requestPermission() !== 'granted') return toast('ההתראות חסומות. מאשרים אותן בהגדרות הדפדפן', { err: 1 });
     const reg = await navigator.serviceWorker.ready, k = b64u(S('push_pub')); let sub = await reg.pushManager.getSubscription();
     if (sub && String(new Uint8Array(sub.options.applicationServerKey || [])) !== String(k)) { await sub.unsubscribe(); sub = null; }
-    sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k });
+    /* שירות ההתראות של הטלפון נכשל לפעמים בפעם הראשונה, או כשיש רישום ישן. מוחקים, מחכים ומנסים שוב */
+    for (let i = 0; !sub; i++) try { sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k }); } catch (e) { if (i === 2) throw e; try { await (await reg.pushManager.getSubscription())?.unsubscribe(); } catch { } await new Promise(r => setTimeout(r, 700 * (i + 1))); }
     const r = await send('push.on', { endpoint: sub.endpoint, topics }); if (r) { LS.set('push', r.id); closeSheet(true); render(1); toast('ההתראות פועלות'); }
-  } catch { toast('ההפעלה לא הצליחה. מנסים שוב', { err: 1 }); }
+  } catch (e) { LS.set('pusherr', String(e?.name) + ': ' + String(e?.message).slice(0, 120)); pushNo(); }
 };
+/* הדפדפן סירב. אומרים מה עושים, והסיבה המדויקת כתובה בקטן, כדי שאפשר יהיה לטפל לפי צילום מסך */
+const pushNo = () => openSheet({ title: 'התזכורות לא נפתחו', html: () => `<p><b>הטלפון מחובר, ורואים הכול.</b> רק התזכורות לא נפתחו במכשיר הזה.</p><p>בהגדרות הטלפון, ״אפליקציות״, ״Chrome״, ״התראות״: מאשרים, ומנסים שוב. אפשר גם אחר כך, ב״להורים״.</p><button class="btn p" data-a="closeSheet">הבנתי</button><p class="sm mut ltr">${esc(LS.get('pusherr') || '')}</p>` });
 ACT.pushOff = async () => { if (await send('push.off', { id: LS.get('push') })) { LS.del('push'); try { (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.unsubscribe(); } catch { } closeSheet(true); toast('ההתראות כבויות'); } };
 
 /* ---------- חיבור הורה: רישום עם הדף המודפס (ADR 0017), או הזמנה אישית (ADR 0016) ---------- */
