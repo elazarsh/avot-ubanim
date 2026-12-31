@@ -32,9 +32,9 @@ const Win = {
   ask(s) {
     if (s.demo !== undefined) return s.demo ? this.part(s.demo) : '';
     if (s.again || s.e.t !== 'z' || !canGive() || !S('win_ask') || LS.get('nogive') || LS.get('winask') === today() || this.news().some(x => x.t === 'z')) return ''; LS.set('winask', today()); const y = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
-    return App.view.donations.some(d => d.status === 'confirmed' && d.date > y) ? `<section>${ic('heart')}<p>תודה שאתם שותפים!</p></section>` : this.part(S('win_ask'));
+    return App.view.donations.some(d => d.status === 'confirmed' && d.date > y) ? `<section><span class="hh">${ic('heart')}</span><p>תודה שאתם שותפים!</p></section>` : this.part(S('win_ask'));
   },
-  part: t => `<section>${ic('heart')}<p>${esc(t)}</p><button class="btn w s" data-a="winGive" aria-label="להיות שותפים, תרומה ל${esc(S('program'))}">להיות שותפים</button></section>`,
+  part: t => `<section><span class="hh">${ic('heart')}</span><p>${esc(t)}</p><button class="btn" data-a="winGive" aria-label="להיות שותפים, תרומה ל${esc(S('program'))}">להיות שותפים</button></section>`,
   box() { const l = this.later(); return this.news().filter(e => l.includes(this.key(e))).map(e => `<button class="box row winbox" data-a="winBox" data-v="${esc(this.key(e))}"><span class="wmini">${ic('heart')}</span><span class="grow"><b>הפתעה מחכה ל${esc(this.nm(e.k))}</b><br><span class="sm">קוראים ל${esc(this.nm(e.k))}, ופותחים ביחד</span></span></button>`).join(''); },
   again(ks) { const w = this.news().map(e => e.k.id); return ks.filter(k => k.owed && !w.includes(k.id)).map(k => `<button class="btn s" data-a="winAgain" data-v="${esc(k.id)}">לחגוג עם ${esc(this.nm(k))}</button>`).join(''); }
 };
