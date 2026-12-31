@@ -29,7 +29,8 @@ var Core = (function () {
     old_cards: ['id', 'child_id', 'date', 'src', 'ts', 'canceled', 'name', 'no', 'grade'], /* כרטיסיות נייר שהתמלאו לפני המערכת, שורה לכל שובר פיצה. בלי ילד: מחכה לשיוך */
     merges: ['id', 'a', 'b', 'data', 'status', 'ts', 'by'], /* a אוחד לתוך b. ‏data: מה השתנה, כדי שאפשר יהיה לבטל */
     access: ['id', 'name', 'role', 'day', 'draw', 'key', 'created', 'by', 'canceled'], /* קישור כניסה לאדם אחד. ‏admin: מנהל, עד שמבטלים. ‏sign: החתמה בערב אחד, day. ‏draw: גם ההגרלה השבועית. ADR 0010 */
-    phones: ['id', 'family_id', 'name', 'key', 'status', 'created', 'by', 'child_id'] /* הטלפונים של ההורים. ‏key נוצר בטלפון עצמו, ולא נשלח בחזרה לאף אחד. ‏status: ‏active, ‏invite: הזמנה פתוחה, ‏used: הזמנה שנוצלה, ‏off. ‏child_id: הזמנה שמנהל הכין לילד. ADR 0016 */
+    phones: ['id', 'family_id', 'name', 'key', 'status', 'created', 'by', 'child_id', 'more', 'group_id'], /* הטלפונים של ההורים. ‏key נוצר בטלפון עצמו, ולא נשלח בחזרה לאף אחד. ‏status: ‏active, ‏invite: הזמנה פתוחה, ‏used: הזמנה שנוצלה, ‏off. ‏child_id: הזמנה שמנהל הכין לילד. ADR 0016 */
+    groups: ['id', 'name', 'kids', 'fams', 'status', 'created', 'by'] /* 025: קבוצת לימוד. ‏kids: מזהי ילדים, fams: מי שמחזיק את הברקודים שלהם. ADR 0020 */
   };
 
   /* מסרים על ערך הלימוד, אחד בשורה: כותרת | משפט | ציטוט (מקור). ניתנים לעריכה בהגדרות */
@@ -165,11 +166,11 @@ var Core = (function () {
   function regOpen(db, day) { return !!setting(db, 'key_claim') && setting(db, 'reg_open') >= day; }
   function regCode(db) { var k = setting(db, 'key_claim'), h = k ? sha256((k + ':reg:' + setting(db, 'reg_turn')).split('').map(function (x) { return x.charCodeAt(0) & 255; })) : 0; return h ? String(1e6 + ((h[0] * 16777216 + (h[1] << 16) + (h[2] << 8) + h[3]) % 1e6)).slice(1) : ''; }
   /* למה כרטיס לא נפתח ברישום. מי שיש לו סיסמה נכונה מקבל תשובה מדויקת, כדי שיידע מה לעשות */
-  var REG = { closed: 'הרישום סגור עכשיו. מבקשים מהאחראית הזמנה', pass: 'הסיסמה לא נכונה. סורקים שוב את הדף', free: 'הכרטיס הזה עוד לא נסרק במפגש. קודם סורקים אותו אצל האחראית, ואז ממשיכים כאן', old: 'הכרטיס הזה כבר לא בשימוש. סורקים את הכרטיס החדש של הבת', linked: 'הבת כבר מחוברת לטלפון אחר. מבקשים הזמנה מהטלפון הזה: ״להורים״, ואז ״חיבור עוד טלפון״. או מהאחראית', other: 'שם המשפחה שונה. לבת ממשפחה אחרת מבקשים מהאחראית ״חיבור הורה״' };
+  var REG = { closed: 'הרישום סגור עכשיו. מבקשים מהאחראית הזמנה', pass: 'הסיסמה לא נכונה. סורקים שוב את הדף', free: 'הכרטיס הזה עוד לא נסרק במפגש. קודם סורקים אותו אצל האחראית, ואז ממשיכים כאן', old: 'הכרטיס הזה כבר לא בשימוש. סורקים את הכרטיס החדש של הבת', linked: 'הבת כבר מחוברת לטלפון אחר. מבקשים הזמנה מהטלפון הזה: ״להורים״, ואז ״חיבור עוד טלפון״. או מהאחראית', other: 'שם המשפחה שונה משל הבת שכבר מחוברת. אם היא שלכם, מבקשים מהאחראית ״חיבור הורה״, וזה עובד גם עם שם שונה. אם רק לומדות יחד, מבקשים ״קבוצת לימוד״' };
   function regCard(db, d, day) {
     if (!regOpen(db, day)) return { why: 'closed' }; if (String(d.pass || '').replace(/\D/g, '') !== regCode(db)) return { why: 'pass' };
     var n = int(d.card), r = childByCard(db, n); if (n < 1 || r.state === 'free') return { why: 'free' }; if (r.state !== 'ok' || !r.child || r.child.status !== 'active') return { why: 'old' };
-    return linkedTo(db, r.child) ? { why: 'linked', k: r.child } : { k: r.child };
+    return taken(db, r.child) ? { why: 'linked', k: r.child } : { k: r.child };
   }
   /* שם המשפחה לא נשלח, כדי שמי שמחזיק את הדף לא יאסוף רשימה של שמות מלאים */
   function peekReg(db, q, day) { var r = regCard(db, q, day), k = r.k, o; if (r.why) return { ok: false, why: r.why, text: REG[r.why] }; o = { ok: true, card: k.card, first: k.first, named: !!(k.first && k.last), stamps: stats(db).by.get(k.id).total }; if (girl(k)) o.girl = true; return o; }
@@ -231,6 +232,8 @@ var Core = (function () {
   /* ---------- השוואת שמות, לשיוך שוברי העבר ---------- */
   function words(v) { return String(v || '').replace(/['"׳״`]/g, '').replace(/[ךםןףץ]/g, function (x) { return 'כמנפצ'['ךםןףץ'.indexOf(x)]; }).split(/[^\u05d0-\u05eaa-z0-9]+/i).filter(Boolean); }
   /* אותן מילים, בכל סדר */
+  /* הפרש של אות אחת בשם משפחה של ארבע אותיות ומעלה: כתיב חסר או טעות הקלדה, ולא משפחה אחרת */
+  function near(a, b) { if (a === b) return true; if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > 1) return false; var i = 0, l = a.length > b.length ? a : b, s = l === a ? b : a; while (i < s.length && s.charAt(i) === l.charAt(i)) i++; return l.slice(i + 1) === (l.length === s.length ? s.slice(i + 1) : s.slice(i)); }
   function sameName(a, b) { a = words(a).sort().join(' '); return !!a && a === words(b).sort().join(' '); }
   function far(a, b) { /* מרחק עריכה, כולל היפוך שכנים */
     var p, q = [], i, j; for (j = 0; j <= b.length; j++) q[j] = j; var old = null;
@@ -530,6 +533,7 @@ var Core = (function () {
       P('pizzas', { id: to.id + '|' + n, child_id: to.id, milestone: String(n), ts: x.ts, by: x.by, canceled: '' }); P('pizzas', { id: x.id, canceled: c.ts });
     });
     db.cards.filter(function (x) { return x.child_id === from.id; }).forEach(function (x) { P('cards', { id: x.id, child_id: to.id }); });
+    db.groups.forEach(function (g) { var l = ids(g.kids); if (l.indexOf(from.id) >= 0) P('groups', { id: g.id, kids: l.map(function (x) { return x === from.id ? to.id : x; }).filter(function (x, n, a) { return a.indexOf(x) === n; }).join() }); });
     if (drop && get(db, 'cards', drop)) P('cards', { id: drop, status: 'replaced', replaced_by: card });
     var named = to.first && to.last, gr = from.grade && (!to.grade || (from.grade_on || '') > (to.grade_on || ''));
     P('children', { id: to.id, card: card, opening: String(int(to.opening) + int(from.opening)), old_in: to.old_in || from.old_in, joined: from.joined && from.joined < to.joined ? from.joined : to.joined, status: 'active',
@@ -593,22 +597,31 @@ var Core = (function () {
   /* ---------- הטלפונים של המשפחה. ADR 0014 ---------- */
   /* הזמנה עובדת פעם אחת. ממשפחה: יום אחד. ממי שסורק בערב או ממנהל: שבוע, כי שולחים אותה גם בווטסאפ */
   var INVITE_MS = 864e5, GONE = 'ההזמנה כבר נוצלה או פגה. מבקשים הזמנה חדשה';
-  function openInvite(db, key, now) { var i = /^[\w-]{24,64}$/.test(key || '') && db.phones.filter(function (p) { return p.key === key && p.status === 'invite'; })[0]; return i && new Date(now) - new Date(i.created) <= INVITE_MS * (i.child_id ? 7 : 1) ? i : null; }
+  function openInvite(db, key, now) { var i = /^[\w-]{24,64}$/.test(key || '') && db.phones.filter(function (p) { return p.key === key && p.status === 'invite'; })[0]; return i && new Date(now) - new Date(i.created) <= INVITE_MS * (i.child_id || i.group_id ? 7 : 1) ? i : null; }
+  var FAR = 'הטלפון הזה כבר מחובר למשפחה אחרת. מי שלומדת עם בנות מכמה משפחות מבקשת מהאחראית ״קבוצת לימוד״';
+  function ids(v) { return String(v || '').split(',').filter(Boolean); }
+  function kin(db, a, b) { var w = {}; kidsOf(db, a).forEach(function (x) { words(x.last).forEach(function (y) { w[y] = 1; }); }); return kidsOf(db, b).some(function (x) { return words(x.last).some(function (y) { return w[y]; }); }); }
   function kidsOf(db, fam) { return db.children.filter(function (x) { return x.family_id === fam && x.status !== 'erased' && x.status !== 'merged'; }); }
   function linkedTo(db, k) { var f = k && k.family_id && get(db, 'families', k.family_id); return f && f.status === 'active' ? f : null; }
+  /* FR-2503: מחובר הוא מי שיש לו טלפון, או קישור אישי מהרשמה שאושרה. מספר שהמנהל הקליד בכרטיס הילד אינו חיבור, ולא חוסם את ההורה */
+  function used(db, f) { return !!(f.token && f.consent) || db.phones.some(function (p) { return p.family_id === f.id && p.status === 'active'; }); }
+  function taken(db, k) { var f = linkedTo(db, k); return f && used(db, f) ? f : null; }
   /* מי שמחזיק הזמנה פתוחה רואה את מי הוא מחבר, ולא יותר */
   function peekInvite(db, key, now) {
-    var i = openInvite(db, key, now), k = i && i.child_id && get(db, 'children', i.child_id); if (!i || (i.child_id ? !k || k.status !== 'active' : !linkedTo(db, i))) return { ok: false };
-    if (!k) return { ok: true, kids: kidsOf(db, i.family_id).map(function (x) { return x.first; }).filter(Boolean) };
-    var x = stats(db).by.get(k.id), o = { ok: true, card: k.card, first: k.first, last: k.last, stamps: x.total }; if (linkedTo(db, k)) o.linked = true; if (girl(k)) o.girl = true; return o;
+    var i = openInvite(db, key, now), k = i && i.child_id && get(db, 'children', i.child_id), g = i && i.group_id && get(db, 'groups', i.group_id); if (g) return g.status === 'active' ? { ok: true, group: g.name, kids: circleKids(db, g).map(function (x) { return x.name; }) } : { ok: false }; if (!i || (i.child_id ? !k || k.status !== 'active' : !linkedTo(db, i))) return { ok: false };
+    if (!k) { var own = kidsOf(db, i.family_id), cs = own.length ? [] : db.groups.filter(function (x) { return x.status === 'active' && ids(x.fams).indexOf(i.family_id) >= 0; }); if (cs.length) return { ok: true, group: cs.map(function (x) { return x.name; }).join(', '), kids: [].concat.apply([], cs.map(function (x) { return circleKids(db, x).map(function (y) { return y.name; }); })) }; return { ok: true, kids: own.map(function (x) { return x.first; }).filter(Boolean) }; }
+    var x = stats(db).by.get(k.id), o = { ok: true, card: k.card, first: k.first, last: k.last, stamps: x.total }; if (taken(db, k)) o.linked = true; if (girl(k)) o.girl = true;
+    var m = ids(i.more).map(function (id) { return get(db, 'children', id); }).filter(function (y) { return y && y.status === 'active' && !taken(db, y); }); if (m.length) o.more = m.map(function (y) { return y.first || 'כרטיס ' + y.card; }); return o;
   }
   /* שני טלפונים של אותה משפחה התחברו בנפרד, כל אחד עם ילד אחר. ההזמנה מאחדת אותם, ואף אחד לא מאבד ילד */
   function joinFamilies(db, c, from, to) {
+    /* סבא שמחובר למשפחה אחת וקיבל הזמנה של משפחה אחרת: איחוד היה מראה לכל משפחה את הילדים של השנייה */ if (kidsOf(db, from).length && kidsOf(db, to).length && used(db, get(db, 'families', from)) && used(db, get(db, 'families', to)) && !kin(db, from, to)) fail(FAR);
     var on = function (f) { return db.phones.filter(function (p) { return p.family_id === f && p.status === 'active'; }).length; }; if (kidsOf(db, from).length + kidsOf(db, to).length > 12) fail('יש כבר 12 בנות במשפחה'); if (on(from) + on(to) > 10) fail('יש כבר 10 טלפונים מחוברים. מנתקים אחד קודם');
     var a = get(db, 'families', from), b = get(db, 'families', to), key = a.token, ph = a.phone1;
     ['children', 'phones', 'subs', 'requests', 'donations'].forEach(function (t) { db[t].forEach(function (x) { if (x.family_id === from) put(db, c, t, { id: x.id, family_id: to }); }); });
+    db.groups.forEach(function (g) { var l = ids(g.fams); if (l.indexOf(from) >= 0) put(db, c, 'groups', { id: g.id, fams: l.map(function (x) { return x === from ? to : x; }).filter(function (x, n, a) { return a.indexOf(x) === n; }).join() }); });
     put(db, c, 'families', { id: from, status: 'off', token: '', phone1: '', phone2: '', email: '' }); if (!b.phone1 && ph) put(db, c, 'families', { id: to, phone1: ph });
-    /* מי שנכנס עד היום עם הקישור האישי של המשפחה ממשיך להיכנס איתו */ if (key) addPhone(db, c, to, key, '');
+    /* מי שנכנס עד היום עם הקישור האישי של המשפחה ממשיך להיכנס איתו. קישור של משפחה שהמנהל רק הקליד לה מספר לא נשלח לאף אחד */ if (key && a.consent) addPhone(db, c, to, key, '');
   }
   function phoneBy(db, k) { return db.phones.filter(function (p) { return p.key === k && p.status === 'active'; })[0]; }
   function addPhone(db, c, fam, dev, name) {
@@ -624,20 +637,23 @@ var Core = (function () {
   /* FR-2211: מי שסורק את הילד מכין הזמנה להורה שלידו. לילד יש הזמנה פתוחה אחת, והחדשה מבטלת את הקודמת. מי שקיבל קישור לערב אחד מזמין רק לילד שנסרק עכשיו ועוד לא מחובר, ולכן אינו יכול להצטרף למשפחה קיימת */
   act('child.invite', STAFF, function (db, d, c) {
     var k = need(db, 'children', d.child_id), s = db.sessions.filter(function (x) { return x.status === 'open'; })[0], a = s && get(db, 'attendance', s.id + '|' + k.id); if (k.status !== 'active') fail('הבת לא פעילה');
-    if (c.role === 'helper') { if (!(a && live(a))) fail('קודם סורקים את הבת'); if (linkedTo(db, k)) fail('הבת כבר מחוברת להורה. עוד טלפון מוסיפים מהטלפון של ההורה'); }
+    if (c.role === 'helper') { if (!(a && live(a))) fail('קודם סורקים את הבת'); if (taken(db, k)) fail('הבת כבר מחוברת להורה. עוד טלפון מוסיפים מהטלפון של ההורה'); }
+    /* FR-2501: אותו הורה, כמה ילדים, גם בשמות משפחה שונים. רק מנהל, ורק ילדים שעוד לא מחוברים */
+    var home = taken(db, k), more = c.role === 'admin' ? (d.more || []).slice(0, 10).map(String).filter(function (id, n, a) { return id !== k.id && a.indexOf(id) === n; }).filter(function (id) { var x = need(db, 'children', id), f = taken(db, x); if (x.status !== 'active') fail('הבת לא פעילה'); if (f && !(home && f.id === home.id)) fail(kidName(x) + ' כבר מחוברת להורה. פותחים את הכרטיס שלה, או מוסיפים אותה לקבוצת לימוד'); return !f; }) : [];
     db.phones.forEach(function (p) { if (p.child_id === k.id && p.status === 'invite') dropPhone(db, c, p); });
-    var key = c.token('inv'); put(db, c, 'phones', { id: 'i_' + c.id, family_id: '', name: '', key: key, status: 'invite', created: c.now, by: c.role, child_id: k.id }); return { invite: key };
+    var key = c.token('inv'); put(db, c, 'phones', { id: 'i_' + c.id, family_id: '', name: '', key: key, status: 'invite', created: c.now, by: c.role, child_id: k.id, more: more.join() }); return { invite: key };
   });
   /* ילד שעוד לא מחובר נכנס למשפחה של הטלפון, או פותח משפחה חדשה */
   function firstLink(db, c, k, mine, d) {
     var first = k.first || clean(d.first, 40), last = k.last || clean(d.last, 40); if (!first || !last) fail('חסר שם פרטי או שם משפחה'); if (!mine && !d.consent) fail('צריך לאשר את שמירת הפרטים'); if (mine && kidsOf(db, mine).length >= 12) fail('יש כבר 12 בנות במשפחה');
-    var to = mine || addFamily(db, c, { name: last, consent: true, own: true }).id; put(db, c, 'children', { id: k.id, family_id: to, first: first, last: last }); return to;
+    var home = linkedTo(db, k); if (home && mine && home.id !== mine) joinFamilies(db, c, home.id, mine); else if (home && !mine) put(db, c, 'families', { id: home.id, consent: home.consent || c.ts, token: '' }); /* מעכשיו נכנסים מהטלפון, ולא בקישור */
+    var to = mine || (home ? home.id : addFamily(db, c, { name: last, consent: true, own: true }).id); if (mine && !kidsOf(db, mine).length) put(db, c, 'families', { id: mine, name: last }); put(db, c, 'children', { id: k.id, family_id: to, first: first, last: last }); return to;
   }
   /* FR-2303: רישום עם הדף המודפס. FR-2304: טלפון אחד לא מחבר ילדים ממשפחות שונות. מספיקה מילה אחת משותפת בשם המשפחה */
   act('card.join', ['public'], function (db, d, c) {
     var dev = /^[\w-]{32,64}$/.test(d.dev || '') ? String(d.dev) : fail(GONE), was = phoneBy(db, dev), old = !was && db.families.filter(function (f) { return f.status === 'active' && f.token === dev; })[0], mine = was ? was.family_id : old ? old.id : '', r = regCard(db, d, c.today); if (!mine && auth(db, dev, c.today)) fail(GONE);
     /* התשובה אבדה בדרך, והטלפון שלח שוב */ if (r.why === 'linked' && mine && r.k.family_id === mine) return {}; if (r.why) fail(REG[r.why]);
-    if (mine) { var has = {}, w = words(r.k.last || clean(d.last, 40)); kidsOf(db, mine).forEach(function (x) { words(x.last).forEach(function (y) { has[y] = 1; }); }); if (Object.keys(has).length && !w.some(function (y) { return has[y]; })) fail(REG.other); }
+    if (mine) { var has = {}, w = words(r.k.last || clean(d.last, 40)); kidsOf(db, mine).forEach(function (x) { words(x.last).forEach(function (y) { has[y] = 1; }); }); if (Object.keys(has).length && !w.some(function (y) { return has[y] || Object.keys(has).some(function (z) { return near(y, z); }); })) fail(REG.other); }
     var to = firstLink(db, c, r.k, mine, d); if (!mine) addPhone(db, c, to, dev, d.name); return {};
   });
   /* FR-2301: פותחים עד סוף יום מסוים, וזה נסגר לבד. fresh: דף חדש, והקודם מפסיק לעבוד */
@@ -649,11 +665,33 @@ var Core = (function () {
   act('phone.join', ['public'], function (db, d, c) {
     var dev = /^[\w-]{32,64}$/.test(d.dev || '') ? String(d.dev) : fail(GONE), was = phoneBy(db, dev), old = !was && db.families.filter(function (f) { return f.status === 'active' && f.token === dev; })[0], mine = was ? was.family_id : old ? old.id : '', i = openInvite(db, d.invite, c.now), k, to, who = !mine && auth(db, dev, c.today); if (who) fail(GONE); /* מפתח של מנהל או של הרשאה אינו טלפון של הורה */
     /* התשובה אבדה בדרך, והטלפון שלח שוב */ if (!i && mine && db.phones.some(function (p) { return p.key === d.invite && p.status === 'used' && p.family_id === mine; })) return {};
-    if (!i) fail(GONE); k = i.child_id && get(db, 'children', i.child_id); if (i.child_id && (!k || k.status !== 'active')) fail(GONE);
-    to = k ? linkedTo(db, k) : linkedTo(db, i); if (!k && !to) fail(GONE); to = to ? to.id : '';
+    if (!i) fail(GONE);
+    if (i.group_id) { var g = need(db, 'groups', i.group_id), l = ids(g.fams); if (g.status !== 'active') fail(GONE); if (!mine) { mine = addFamily(db, c, { name: g.name, consent: true, own: true }).id; addPhone(db, c, mine, dev, d.name); } if (l.indexOf(mine) < 0) { if (l.length >= 6) fail('כבר יש 6 שמחזיקים את הקבוצה הזאת'); put(db, c, 'groups', { id: g.id, fams: l.concat(mine).join() }); } put(db, c, 'phones', { id: i.id, status: 'used', family_id: mine }); return {}; }
+    k = i.child_id && get(db, 'children', i.child_id); if (i.child_id && (!k || k.status !== 'active')) fail(GONE);
+    to = k ? taken(db, k) : linkedTo(db, i); if (!k && !to) fail(GONE); to = to ? to.id : '';
     if (!to) to = firstLink(db, c, k, mine, d); else if (mine && mine !== to) joinFamilies(db, c, mine, to);
+    ids(i.more).forEach(function (id) { var x = get(db, 'children', id); var h = linkedTo(db, x); if (!x || x.status !== 'active' || x.family_id === to || taken(db, x)) return; if (h) return joinFamilies(db, c, h.id, to); if (kidsOf(db, to).length >= 12) fail('יש כבר 12 בנות במשפחה'); put(db, c, 'children', { id: id, family_id: to }); });
     if (!mine) addPhone(db, c, to, dev, d.name); put(db, c, 'phones', { id: i.id, status: 'used', family_id: to }); return {};
   });
+  /* 025: קבוצת לימוד. מי שלומד עם ילדים ממשפחות אחרות מחזיק את הברקוד ואת השם שלהם, ושום דבר אחר. הילדים נשארים במשפחה שלהם. ADR 0020 */
+  function circleKids(db, g) { return ids(g.kids).map(function (id) { return get(db, 'children', id); }).filter(function (k) { return k && k.status === 'active'; }).map(function (k) { return { card: k.card, name: kidName(k) }; }).sort(function (a, b) { return a.card - b.card; }); }
+  /* מי שהחזיק רק קבוצה ולא נשאר לו כלום מתנתק לגמרי */
+  function leaveGroup(db, c, g, f) {
+    put(db, c, 'groups', { id: g.id, fams: ids(g.fams).filter(function (x) { return x !== f; }).join() }); if (kidsOf(db, f).length || db.groups.some(function (x) { return x.status === 'active' && ids(x.fams).indexOf(f) >= 0; })) return;
+    db.phones.forEach(function (p) { if (p.family_id === f && p.status !== 'off') dropPhone(db, c, p); }); db.subs.forEach(function (s) { if (s.family_id === f && s.status === 'active') put(db, c, 'subs', { id: s.id, status: 'off', endpoint: '' }); }); put(db, c, 'families', { id: f, status: 'off', token: '', phone1: '', phone2: '', email: '' });
+  }
+  act('group.save', ADM, function (db, d, c) {
+    var g = d.id ? need(db, 'groups', d.id) : null, name = clean(d.name, 40), l = (d.kids || []).map(String).filter(function (x, n, a) { return a.indexOf(x) === n; }); if (!name) fail('חסר שם לקבוצה'); if (!l.length) fail('בוחרים לפחות בת אחת'); if (l.length > 25) fail('עד 25 בנות בקבוצה'); if (g && g.status !== 'active') fail('הקבוצה נסגרה');
+    l.forEach(function (id) { if (need(db, 'children', id).status !== 'active' && !(g && ids(g.kids).indexOf(id) >= 0)) fail('הבת לא פעילה'); }); return { id: put(db, c, 'groups', { id: g ? g.id : 'gr_' + c.id, name: name, kids: l.join(), fams: g ? g.fams : '', status: 'active', created: g ? g.created : c.ts, by: g ? g.by : c.by }).id };
+  });
+  act('group.invite', ADM, function (db, d, c) {
+    var g = need(db, 'groups', d.id), open; if (g.status !== 'active') fail('הקבוצה נסגרה'); open = db.phones.filter(function (p) { return p.group_id === g.id && p.status === 'invite'; }); while (open.length >= 5) dropPhone(db, c, open.shift());
+    var key = c.token('inv'); put(db, c, 'phones', { id: 'i_' + c.id, family_id: '', name: '', key: key, status: 'invite', created: c.now, by: c.role, group_id: g.id }); return { invite: key };
+  });
+  act('group.out', ADM, function (db, d, c) { var g = need(db, 'groups', d.id); if (ids(g.fams).indexOf(d.family_id) >= 0) leaveGroup(db, c, g, d.family_id); });
+  act('group.off', ADM, function (db, d, c) { var g = need(db, 'groups', d.id); put(db, c, 'groups', { id: g.id, status: 'off' }); db.phones.forEach(function (p) { if (p.group_id === g.id && p.status === 'invite') dropPhone(db, c, p); }); ids(g.fams).forEach(function (f) { leaveGroup(db, c, g, f); }); });
+  /* הורה רואה מי מחזיק את הברקוד של הילד שלו, ומוציא אותו מהקבוצה בלי לבקש */
+  act('group.leave', ['family'], function (db, d, c) { var g = need(db, 'groups', d.id), k = need(db, 'children', d.child_id); if (k.family_id !== c.familyId) fail('אין הרשאה'); put(db, c, 'groups', { id: g.id, kids: ids(g.kids).filter(function (x) { return x !== k.id; }).join() }); });
   /* FR-2205: ניתוק טלפון אחד. הורה מנתק רק במשפחה שלו */
   act('phone.off', ['family', 'admin'], function (db, d, c) { var p = need(db, 'phones', d.id); if (c.role === 'family' && p.family_id !== c.familyId) fail('אין הרשאה'); if (p.status !== 'off') dropPhone(db, c, p); });
   /* FR-2206: ניתוק מלא. כל הטלפונים, ההזמנות וההתראות של המשפחה נסגרים, והכרטיסים של כל הילדים שלה פתוחים כמו בפעם הראשונה. החתימות לא משתנות */
@@ -664,6 +702,7 @@ var Core = (function () {
     db.requests.forEach(function (r) { if (r.family_id === f.id && (r.status === 'open' || r.status === 'mail')) put(db, c, 'requests', { id: r.id, status: 'declined', handled: c.ts, by: c.by }); });
     db.children.forEach(function (x) { if (x.family_id === f.id) { put(db, c, 'children', { id: x.id, family_id: '' }); if (x.status === 'active' || x.status === 'inactive') cards.push(x.card); } });
     /* ההודעה עם הקוד הקבוע אולי נמצאת בטלפון שאבד. לכן הוא מתחלף */ cards.forEach(function (n) { if (get(db, 'cards', int(n))) put(db, c, 'cards', { id: String(int(n)), turn: c.id }); });
+    db.groups.forEach(function (g) { var l = ids(g.fams); if (l.indexOf(f.id) >= 0) put(db, c, 'groups', { id: g.id, fams: l.filter(function (x) { return x !== f.id; }).join() }); });
     put(db, c, 'families', { id: f.id, status: 'off', token: '', phone1: '', phone2: '', email: '' }); return { cards: cards };
   });
   /* כניסה ממכשיר נוסף: מספר, קוד מהספח, והטלפון שנרשם. שלושתם ביחד */
@@ -854,12 +893,12 @@ var Core = (function () {
   act('child.erase', ADM, function (db, d, c) {
     /* מחיקת פרטים אישיים לבקשת הורה. הנוכחות נשארת כמספר בלי שם */
     var k = need(db, 'children', d.id), f = k.family_id, k0 = { first: k.first, last: k.last };
-    var ids = {}, queue = [k.id], cur; while ((cur = queue.pop())) { ids[cur] = 1; db.children.forEach(function (x) { if (x.merged_into === cur && !ids[x.id]) queue.push(x.id); }); } /* גם מי שאוחד לתוכו, בשרשרת */
-    Object.keys(ids).forEach(function (id) { put(db, c, 'children', { id: id, first: 'נמחק', last: '', food_note: '', note: '', family_id: '' }); });
-    var was = k0.first + ' ' + k0.last; db.old_cards.forEach(function (o) { if (ids[o.child_id]) put(db, c, 'old_cards', { id: o.id, name: '' }); else if (!o.child_id && sameName(o.name, was)) put(db, c, 'old_cards', { id: o.id, name: '', canceled: o.canceled || c.ts }); });
-    db.merges.forEach(function (m) { if (ids[m.a] || ids[m.b]) put(db, c, 'merges', { id: m.id, data: '' }); });
-    put(db, c, 'children', { id: k.id, status: 'erased' });
-    db.requests.forEach(function (r) { if (ids[r.child_id]) put(db, c, 'requests', { id: r.id, payload: '{}', status: r.status === 'open' ? 'declined' : r.status }); });
+    var ids_ = {}, queue = [k.id], cur; while ((cur = queue.pop())) { ids_[cur] = 1; db.children.forEach(function (x) { if (x.merged_into === cur && !ids_[x.id]) queue.push(x.id); }); } /* גם מי שאוחד לתוכו, בשרשרת */
+    Object.keys(ids_).forEach(function (id) { put(db, c, 'children', { id: id, first: 'נמחק', last: '', food_note: '', note: '', family_id: '' }); });
+    var was = k0.first + ' ' + k0.last; db.old_cards.forEach(function (o) { if (ids_[o.child_id]) put(db, c, 'old_cards', { id: o.id, name: '' }); else if (!o.child_id && sameName(o.name, was)) put(db, c, 'old_cards', { id: o.id, name: '', canceled: o.canceled || c.ts }); });
+    db.merges.forEach(function (m) { if (ids_[m.a] || ids_[m.b]) put(db, c, 'merges', { id: m.id, data: '' }); });
+    put(db, c, 'children', { id: k.id, status: 'erased' }); db.groups.forEach(function (g) { var l = ids(g.kids); if (l.some(function (x) { return ids_[x]; })) put(db, c, 'groups', { id: g.id, kids: l.filter(function (x) { return !ids_[x]; }).join() }); });
+    db.requests.forEach(function (r) { if (ids_[r.child_id]) put(db, c, 'requests', { id: r.id, payload: '{}', status: r.status === 'open' ? 'declined' : r.status }); });
     if (f && !db.children.some(function (x) { return x.family_id === f; })) {
       var fam = get(db, 'families', f), tel = [fam.phone1, fam.phone2].filter(Boolean);
       db.requests.forEach(function (r) { if (r.type === 'join' && r.status === 'open') { var q = {}; try { q = JSON.parse(r.payload).family || {}; } catch (e) { } if (tel.indexOf(q.phone1) >= 0 || (q.phone2 && tel.indexOf(q.phone2) >= 0)) put(db, c, 'requests', { id: r.id, payload: '{}', status: 'declined' }); } });
@@ -1142,7 +1181,7 @@ var Core = (function () {
     }
     if (ctx.role === 'helper') {
       v.db = empty(); v.db.settings = db.settings.filter(function (s) { return KEYS.concat(SECRETS, 'key_helper').indexOf(s.key) < 0; });
-      v.db.children = db.children.filter(function (k) { return k.status !== 'erased' && k.status !== 'merged'; }).map(function (k) { var r = pick(k, TABLES.children); r.linked = !!k.family_id; r.family_id = r.grade = r.grade_on = r.sex = ''; return r; });
+      v.db.children = db.children.filter(function (k) { return k.status !== 'erased' && k.status !== 'merged'; }).map(function (k) { var r = pick(k, TABLES.children); r.linked = !!taken(db, k); r.family_id = r.grade = r.grade_on = r.sex = ''; return r; });
       ['cards', 'books', 'sessions', 'attendance', 'draws', 'pizzas'].forEach(function (t2) { v.db[t2] = db[t2]; }); v.db.cards = db.cards.map(function (x) { return pick(x, ['id', 'child_id', 'status', 'issued', 'replaced_by']); });
       v.db.grands = db.grands.map(function (g, i) { return { id: String(i), date: g.date, prizes: '', status: g.status, opened: g.opened, closed: '', by: '', opened_on: g.opened_on, before: g.before }; }); /* רק מתי, כדי שלא יוצע לו להגריל */
       return v;
@@ -1159,6 +1198,7 @@ var Core = (function () {
     v.family = pick(f, ['id', 'name', 'phone1', 'email']);
     v.phones = db.phones.filter(function (p) { return p.family_id === f.id && p.status === 'active'; }).map(function (p) { var r = pick(p, ['id', 'name', 'created']); if (p.id === ctx.phoneId) r.me = true; return r; });
     v.kids = db.children.filter(function (k) { return k.family_id === f.id && k.status !== 'erased' && k.status !== 'merged'; }).map(function (k) { return kidCard(db, k, st); });
+    db.groups.forEach(function (g) { if (g.status !== 'active') return; if (ids(g.fams).indexOf(f.id) >= 0) (v.circles = v.circles || []).push({ id: g.id, name: g.name, kids: circleKids(db, g) }); if (g.fams) v.kids.forEach(function (k) { if (ids(g.kids).indexOf(k.id) >= 0) (k.held = k.held || []).push({ id: g.id, name: g.name }); }); });
     v.donations = db.donations.filter(function (x) { return x.family_id === f.id; }).map(function (x) { return pick(x, ['id', 'amount', 'method', 'purpose', 'date', 'status']); });
     v.messages = inbox(db, f.id);
     v.topics = db.subs.filter(function (x) { return x.family_id === f.id && x.status === 'active'; }).map(function (x) { return pick(x, ['id', 'topics']); });

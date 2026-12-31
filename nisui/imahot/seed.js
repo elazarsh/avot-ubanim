@@ -21,6 +21,7 @@ var TrialSeed = (() => {
     [[1, -120], [1, -30], [2, -45], [4, -16], [5, -60], [7, -9], [9, -23], [18, -51]].forEach(([k, d], i) => { const w = Core.get(db, 'children', 'n' + k); put('old_cards', { id: 'v_' + (i + 1), child_id: w.id, date: at(d), src: 'voucher', ts: at(0), name: w.first + ' ' + w.last, no: String(i + 1) }); });
     /* אביתר מזרחי הוא הילד של כרטיס 11: אחרי הרישום שלו אפשר לשייך את השובר */
     [['לוי', -23], ['אפרת מזרחי', -16], ['נחמה ברק', -16], ['ליאורה', -90]].forEach(([name, d], i) => put('old_cards', { id: 'v_' + (20 + i), date: at(d), src: 'voucher', ts: at(0), name, no: String(20 + i) }));
+    put('groups', { id: 'gr1', name: 'הנכדים של משה', kids: 'n1,n2,n4', fams: '', status: 'active', created: at(0), by: 'ניסוי' });
     return prev(db, o.today, c);
   }
   /* הספר הקודם, גם למי שהתחיל לנסות לפני שנוסף */
