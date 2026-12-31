@@ -44,7 +44,7 @@ var Core = (function () {
   var DEFAULTS = {
     program: 'אבות ובנים', every: '10', reward: 'פיצה', winners: '4', grand_winners: '4', raffle_skip: '0',
     when: '', announcement: '', manager: '', manager_phone: '', pay_link: '', pay_name: 'פייבוקס',
-    donate_text: '', goal: '0', show_goal: '0', grades: 'גן,א,ב,ג,ד,ה,ו,ז,ח', parent_progress: '1', join_open: '0', reg_open: '', reg_turn: '', auto_card: '1', paper: '0', printed: '0', pre_from: '501', topics: 'תזכורת לפני המפגש,אירועים מיוחדים,פרסים והגרלות', push_pub: '',
+    donate_text: '', win_ask: 'מאחורי כל פיצה יש מי שדואג לה. רוצים להיות שותפים לפיצה הבאה?', goal: '0', show_goal: '0', grades: 'גן,א,ב,ג,ד,ה,ו,ז,ח', parent_progress: '1', join_open: '0', reg_open: '', reg_turn: '', auto_card: '1', paper: '0', printed: '0', pre_from: '501', topics: 'תזכורת לפני המפגש,אירועים מיוחדים,פרסים והגרלות', push_pub: '',
     siyum_text: '', levels: LEVELS, iluy: '', values: VALUES,
     donate_on: '0', card_link: '', card_name: 'אשראי או ביט, דרך העמותה', bank_text: ''
   };
@@ -81,6 +81,7 @@ var Core = (function () {
     card_name: APP + 'מה כתוב על הכפתור של הקישור השני.',
     bank_text: APP + 'פרטי ההעברה הבנקאית, כמה שורות. ריק: לא מופיע.',
     donate_text: APP + 'הטקסט בראש אזור התרומות ובבקשות שנשלחות.',
+    win_ask: APP + 'השורה שההורים רואים אחרי שחגגו פיצה, ליד הכפתור ״להיות שותפים״. ריק: לא מופיעה.',
     goal: OFF,
     show_goal: OFF,
     key_admin: 'לא לשנות ולא לשתף. הסיסמה שבתוך קישור הניהול. מי שמחזיק בה רואה ומשנה הכול.',
@@ -92,7 +93,7 @@ var Core = (function () {
     server_ok: 'לא לשנות. מספר הגרסה שאושרה לשרת.'
   };
   var PUBLIC = ['program', 'every', 'reward', 'when', 'announcement', 'manager', 'manager_phone', 'pay_link', 'pay_name',
-    'donate_text', 'donate_on', 'card_link', 'card_name', 'bank_text', 'grades', 'parent_progress', 'join_open', 'reg_open', 'topics', 'push_pub', 'siyum_text', 'levels', 'iluy', 'values'];
+    'donate_text', 'win_ask', 'donate_on', 'card_link', 'card_name', 'bank_text', 'grades', 'parent_progress', 'join_open', 'reg_open', 'topics', 'push_pub', 'siyum_text', 'levels', 'iluy', 'values'];
   var KEYS = ['key_admin', 'key_pizza'], SECRETS = ['key_claim', 'push_key']; /* הסודות: קוד הספחים וחתימת ההתראות */
 
   /* ---------- עזר ---------- */
@@ -1139,7 +1140,7 @@ var Core = (function () {
 
   function pick(o, ks) { var r = {}; ks.forEach(function (k) { r[k] = o[k]; }); return r; }
   /* FR-025: כשהתרומות כבויות, גם הקישורים והחשבון לא נשלחים לאף הורה */
-  function pub(db) { var s = {}; PUBLIC.forEach(function (k) { s[k] = setting(db, k); }); if (s.donate_on !== '1') ['pay_link', 'card_link', 'bank_text', 'donate_text'].forEach(function (k) { s[k] = ''; }); return s; }
+  function pub(db) { var s = {}; PUBLIC.forEach(function (k) { s[k] = setting(db, k); }); if (s.donate_on !== '1') ['pay_link', 'card_link', 'bank_text', 'donate_text', 'win_ask'].forEach(function (k) { s[k] = ''; }); return s; }
 
   function kidCard(db, k, st) {
     var x = st.by.get(k.id), r = pick(x, ['total', 'count', 'inCard', 'toNext', 'earned', 'given', 'owed', 'streak', 'best', 'wins', 'tickets', 'all', 'pending']);

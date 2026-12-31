@@ -116,7 +116,7 @@ function render(force) {
   if (App.scrollTop) { App.scrollTop = false; scrollTo(0, 0); } else scrollTo(0, y);
   /* מי שמקליד בחלון לא מאבד את המקלדת ברענון מהרקע. החלון מתעדכן כשיוצאים מהשדה */ const typing = !force && a?.matches('input:not([type=checkbox]):not([type=radio]), textarea, select') && a;
   App.sheets.forEach(s => { if (typing && s.el?.contains(typing)) { App.dirty = true; return; } if (s.live && s.el) sheetDraw(s, !force); });
-  Give.paint(); Scan.paint(); Raffle.paint(); Awake.set(); $('#demo') && demoBar(); Nav.soon();
+  Give.paint(); Win.check(); Scan.paint(); Raffle.paint(); Awake.set(); $('#demo') && demoBar(); Nav.soon();
 }
 /* FR-014: אצל הצוות המסך לא נכבה כל עוד יש ערב פתוח מהיום. הטלפון משחרר לבד כשעוברים לאפליקציה אחרת, ולכן מבקשים שוב כשחוזרים. אחרי סירוב, למשל בחיסכון בסוללה, מחכים ולא מנסים בלולאה */
 const Awake = {
